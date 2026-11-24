@@ -93,3 +93,50 @@ test('static assets and live SSE updates', async () => {
   assert.match(second, /event: update/);
   ac.abort();
 });
+
+test('dietary tags, pickup PIN, unclaim, ratings, and impact leaderboard', async () => {
+  const donor = client(), ngo1 = client(), ngo2 = client();
+  await reg(donor, 'donor', 'd4');
+  await reg(ngo1, 'receiver', 'r4');
+  await reg(ngo2, 'receiver', 'r5');
+  db.prepare("UPDATE users SET verified=1 WHERE email IN ('r4@t.io','r5@t.io')").run();
+
+  // Invalid dietary tag rejected
+  assert.strictEqual((await donor('POST', '/api/listings', { ...food, dietary: 'invalid' })).status, 400);
+
+  const posted = await donor('POST', '/api/listings', { ...food, dietary: 'jain', notes: 'Ask warden at gate' });
+  assert.strictEqual(posted.status, 200);
+  assert.strictEqual(posted.data.dietary, 'jain');
+  assert.strictEqual(posted.data.notes, 'Ask warden at gate');
+  assert.strictEqual(posted.data.pickup_code, null);
+  const id = posted.data.id;
+
+  // Unclaimed browse should not leak donor phone or pickup PIN
+  const avail = await ngo1('GET', '/api/listings');
+  const item = avail.data.find((x) => x.id === id);
+  assert.strictEqual(item.donor_phone, null);
+  assert.strictEqual(item.pickup_code, null);
+
+  // Claim generates 4-digit PIN and shares contact, then unclaim releases it
+  const claimed1 = await ngo1('POST', `/api/listings/${id}/claim`);
+  assert.strictEqual(claimed1.status, 200);
+  assert.match(claimed1.data.pickup_code, /^\d{4}$/);
+  assert.strictEqual(claimed1.data.donor_phone, '9876543210');
+
+  assert.strictEqual((await ngo1('POST', `/api/listings/${id}/unclaim`)).status, 200);
+
+  // Another NGO can now claim, pick up, and rate
+  const claimed2 = await ngo2('POST', `/api/listings/${id}/claim`);
+  assert.strictEqual(claimed2.status, 200);
+  assert.strictEqual((await ngo2('POST', `/api/listings/${id}/pickup`)).status, 200);
+
+  assert.strictEqual((await ngo1('POST', `/api/listings/${id}/rate`, { stars: 5 })).status, 409); // wrong NGO
+  assert.strictEqual((await ngo2('POST', `/api/listings/${id}/rate`, { stars: 5, comment: 'Fresh and warm' })).status, 200);
+  assert.strictEqual((await ngo2('POST', `/api/listings/${id}/rate`, { stars: 4 })).status, 409); // duplicate rating
+
+  const impact = await ngo2('GET', '/api/impact');
+  assert.strictEqual(impact.status, 200);
+  assert.ok(impact.data.topDonors.some((d) => d.name === 'User d4' && d.rating === 5));
+  assert.ok(impact.data.topReceivers.some((r) => r.name === 'User r5'));
+  assert.ok(impact.data.byArea.some((a) => a.area === 'Battala' && a.meals >= 20));
+});

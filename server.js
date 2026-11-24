@@ -1,11 +1,13 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { open } = require('./src/db');
 const auth = require('./src/auth');
 
 const PUBLIC = path.join(__dirname, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+const DIETARY = new Set(['veg', 'nonveg', 'jain', 'packaged']);
 // Approximate centres, used as defaults. Donors can fine-tune by clicking the map.
 const AREAS = {
   'Battala': [23.8483, 91.2792], 'Krishnanagar': [23.8365, 91.2820], 'Palace Compound': [23.8372, 91.2823],
@@ -36,14 +38,27 @@ function createServer(db) {
     }
   };
 
-  const toView = (l, showAddress) => ({
+  const toView = (l, showAddress, showHandover = false) => ({
     id: l.id, food: l.food, servings: l.servings, area: l.area, lat: l.lat, lng: l.lng,
     address: showAddress ? l.address : null, donor: l.donor_name, receiver: l.receiver_name || null,
     expires: l.expires, created: l.created,
+    dietary: l.dietary || 'veg',
+    notes: l.notes || null,
+    donor_rating: l.donor_rating ?? null,
+    donor_rating_count: l.donor_rating_count || 0,
+    rating: l.rating_stars ? { stars: l.rating_stars, comment: l.rating_comment || '' } : null,
+    pickup_code: showHandover ? (l.pickup_code || null) : null,
+    donor_phone: showHandover ? (l.donor_phone || null) : null,
+    receiver_phone: showHandover ? (l.receiver_phone || null) : null,
     status: l.status === 'available' && l.expires < Date.now() ? 'expired' : l.status,
   });
-  const BASE = `SELECT l.*, d.name donor_name, r.name receiver_name FROM listings l
-    JOIN users d ON d.id=l.donor_id LEFT JOIN users r ON r.id=l.receiver_id`;
+  const BASE = `SELECT l.*, d.name donor_name, d.phone donor_phone, r.name receiver_name, r.phone receiver_phone,
+    rt.stars rating_stars, rt.comment rating_comment,
+    (SELECT ROUND(AVG(stars), 1) FROM ratings WHERE donor_id=l.donor_id) donor_rating,
+    (SELECT COUNT(*) FROM ratings WHERE donor_id=l.donor_id) donor_rating_count
+    FROM listings l
+    JOIN users d ON d.id=l.donor_id LEFT JOIN users r ON r.id=l.receiver_id
+    LEFT JOIN ratings rt ON rt.listing_id=l.id`;
   const need = (u, ...roles) => { if (!u) fail(401, 'Please log in'); if (!roles.includes(u.role)) fail(403, 'Not allowed for your role'); };
 
   route('GET', '/api/areas', () => AREAS);
@@ -52,7 +67,32 @@ function createServer(db) {
     const meals = db.prepare("SELECT COALESCE(SUM(servings),0) n FROM listings WHERE status='picked'").get().n;
     const live = db.prepare("SELECT COUNT(*) n FROM listings WHERE status='available' AND expires>?").get(now).n;
     const donors = db.prepare("SELECT COUNT(DISTINCT donor_id) n FROM listings").get().n;
-    return { meals, live, donors };
+    const pickups = db.prepare("SELECT COUNT(*) n FROM listings WHERE status='picked'").get().n;
+    return { meals, live, donors, pickups };
+  });
+  route('GET', '/api/impact', () => {
+    const now = Date.now();
+    const topDonors = db.prepare(`
+      SELECT u.name, COUNT(l.id) pickups, COALESCE(SUM(l.servings),0) meals,
+        (SELECT ROUND(AVG(stars),1) FROM ratings WHERE donor_id=u.id) rating,
+        (SELECT COUNT(*) FROM ratings WHERE donor_id=u.id) rating_count
+      FROM users u JOIN listings l ON l.donor_id=u.id
+      WHERE l.status='picked'
+      GROUP BY u.id ORDER BY meals DESC LIMIT 5
+    `).all();
+    const topReceivers = db.prepare(`
+      SELECT u.name, COUNT(l.id) pickups, COALESCE(SUM(l.servings),0) meals
+      FROM users u JOIN listings l ON l.receiver_id=u.id
+      WHERE l.status='picked'
+      GROUP BY u.id ORDER BY meals DESC LIMIT 5
+    `).all();
+    const byArea = db.prepare(`
+      SELECT area,
+        COALESCE(SUM(CASE WHEN status='picked' THEN servings ELSE 0 END),0) meals,
+        COALESCE(SUM(CASE WHEN status='available' AND expires>? THEN 1 ELSE 0 END),0) live
+      FROM listings GROUP BY area ORDER BY meals DESC, live DESC
+    `).all(now);
+    return { topDonors, topReceivers, byArea };
   });
   route('GET', '/api/me', ({ user }) => ({ user }));
 
@@ -100,31 +140,44 @@ function createServer(db) {
     const servings = Math.round(num(body.servings, 1, 1000, 'Servings'));
     const address = str(body.address, 2, 160, 'Pickup spot');
     const hours = num(body.hours, 0.5, 12, 'Hours');
+    const dietary = body.dietary ? String(body.dietary) : 'veg';
+    if (!DIETARY.has(dietary)) fail(400, 'Choose a valid dietary tag');
+    const notes = body.notes && String(body.notes).trim() ? str(String(body.notes), 1, 200, 'Pickup notes') : null;
     const lat = body.lat == null ? AREAS[area][0] : num(body.lat, -90, 90, 'Latitude');
     const lng = body.lng == null ? AREAS[area][1] : num(body.lng, -180, 180, 'Longitude');
-    const r = db.prepare('INSERT INTO listings(donor_id,food,servings,area,address,lat,lng,expires,created) VALUES(?,?,?,?,?,?,?,?,?)')
-      .run(user.id, food, servings, area, address, lat, lng, Date.now() + hours * 3600000, Date.now());
-    broadcast('update', { type: 'listing', action: 'created' });
-    return toView(db.prepare(BASE + ' WHERE l.id=?').get(Number(r.lastInsertRowid)), true);
+    const r = db.prepare('INSERT INTO listings(donor_id,food,servings,area,address,lat,lng,expires,created,dietary,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+      .run(user.id, food, servings, area, address, lat, lng, Date.now() + hours * 3600000, Date.now(), dietary, notes);
+    broadcast('update', { type: 'listing', action: 'created', area, food, servings });
+    return toView(db.prepare(BASE + ' WHERE l.id=?').get(Number(r.lastInsertRowid)), true, false);
   });
   route('GET', '/api/my/listings', ({ user }) => {
     need(user, 'donor');
-    return db.prepare(BASE + ' WHERE l.donor_id=? ORDER BY l.id DESC').all(user.id).map((l) => toView(l, true));
+    return db.prepare(BASE + ' WHERE l.donor_id=? ORDER BY l.id DESC').all(user.id).map((l) => toView(l, true, Boolean(l.receiver_id)));
   });
   route('GET', '/api/my/claims', ({ user }) => {
     need(user, 'receiver');
-    return db.prepare(BASE + ' WHERE l.receiver_id=? ORDER BY l.claimed_at DESC').all(user.id).map((l) => toView(l, true));
+    return db.prepare(BASE + ' WHERE l.receiver_id=? ORDER BY l.claimed_at DESC').all(user.id).map((l) => toView(l, true, true));
   });
 
   route('POST', '/api/listings/:id/claim', ({ user, params }) => {
     need(user, 'receiver');
     if (!user.verified) fail(403, 'Your organisation is waiting for admin approval');
+    const code = String(crypto.randomInt(1000, 10000));
     // One atomic UPDATE: only one receiver can win, and expired food can't be claimed.
-    const r = db.prepare("UPDATE listings SET status='claimed',receiver_id=?,claimed_at=? WHERE id=? AND status='available' AND expires>?")
-      .run(user.id, Date.now(), params.id, Date.now());
+    const r = db.prepare("UPDATE listings SET status='claimed',receiver_id=?,claimed_at=?,pickup_code=? WHERE id=? AND status='available' AND expires>?")
+      .run(user.id, Date.now(), code, params.id, Date.now());
     if (!r.changes) fail(409, 'This listing was just claimed or has expired');
-    broadcast('update', { type: 'listing', action: 'claimed' });
-    return toView(db.prepare(BASE + ' WHERE l.id=?').get(params.id), true);
+    const row = db.prepare(BASE + ' WHERE l.id=?').get(params.id);
+    broadcast('update', { type: 'listing', action: 'claimed', area: row.area, food: row.food });
+    return toView(row, true, true);
+  });
+  route('POST', '/api/listings/:id/unclaim', ({ user, params }) => {
+    need(user, 'receiver');
+    const r = db.prepare("UPDATE listings SET status='available',receiver_id=NULL,claimed_at=NULL,pickup_code=NULL WHERE id=? AND receiver_id=? AND status='claimed' AND expires>?")
+      .run(params.id, user.id, Date.now());
+    if (!r.changes) fail(409, 'Cannot release this claim');
+    broadcast('update', { type: 'listing', action: 'released' });
+    return { ok: true };
   });
   route('POST', '/api/listings/:id/pickup', ({ user, params }) => {
     need(user, 'receiver');
@@ -133,6 +186,22 @@ function createServer(db) {
     if (!r.changes) fail(409, 'Nothing to mark as picked up');
     broadcast('update', { type: 'listing', action: 'picked' });
     return { ok: true };
+  });
+  route('POST', '/api/listings/:id/rate', ({ user, params, body }) => {
+    need(user, 'receiver');
+    const stars = Math.round(num(body.stars, 1, 5, 'Rating'));
+    const comment = body.comment && String(body.comment).trim() ? str(String(body.comment), 1, 240, 'Feedback') : null;
+    const l = db.prepare('SELECT id, donor_id, receiver_id, status FROM listings WHERE id=?').get(params.id);
+    if (!l || l.receiver_id !== user.id || l.status !== 'picked') fail(409, 'Only completed pickups you claimed can be rated');
+    try {
+      db.prepare('INSERT INTO ratings(listing_id,donor_id,receiver_id,stars,comment,created) VALUES(?,?,?,?,?,?)')
+        .run(l.id, l.donor_id, user.id, stars, comment, Date.now());
+    } catch (e) {
+      if (/UNIQUE/.test(e.message)) fail(409, 'You already rated this pickup');
+      throw e;
+    }
+    broadcast('update', { type: 'rating', action: 'created' });
+    return { ok: true, stars, comment };
   });
   route('POST', '/api/listings/:id/cancel', ({ user, params }) => {
     need(user, 'donor');

@@ -9,11 +9,58 @@ let map = null;
 let toastTimer = null;
 let sse = null;
 
-// Persistent UI filter state
+// Persistent UI filter & preference state
 let areaFilter = 'All';
+let dietFilter = 'All';
 let sortBy = 'expires';
 let donorTab = 'all';
 let adminQuery = '';
+let lang = localStorage.getItem('plateback-lang') === 'bn' ? 'bn' : 'en';
+let soundOn = localStorage.getItem('plateback-sound') !== 'off';
+let notifications = [];
+let unreadCount = 0;
+
+const T = {
+  en: {
+    impactBtn: 'Impact',
+    mealsSaved: 'meals saved',
+    availableNow: 'available now',
+    activeDonors: 'active donors',
+    heroEyebrow: '✨ Real-time food rescue for Agartala',
+    heroTitle: 'Good food shouldn’t go in the bin.',
+    heroLead: 'Hostels, restaurants, and event halls share surplus meals in seconds. Verified NGOs and volunteers claim and deliver them before expiry.',
+    loginTab: 'Log in',
+    regTab: 'Create account',
+    loginBtn: 'Log in to Plateback',
+    regBtn: 'Create account',
+    postTitle: '🍲 Post surplus food',
+    yourListings: '📦 Your listings',
+    availTitle: '🗺️ Available near you',
+    pickupsTitle: '🚚 Your active pickups',
+    rescuesTitle: '🏆 Completed rescues',
+    logout: 'Log out',
+  },
+  bn: {
+    impactBtn: 'প্রভাব',
+    mealsSaved: 'খাবার বাঁচানো হয়েছে',
+    availableNow: 'এখন উপলব্ধ',
+    activeDonors: 'সক্রিয় দাতা',
+    heroEyebrow: '✨ আগরতলার জন্য রিয়েল-টাইম খাদ্য উদ্ধার',
+    heroTitle: 'ভালো খাবার ডাস্টবিনে ফেলা উচিত নয়।',
+    heroLead: 'হোস্টেল, রেস্তোরাঁ ও অনুষ্ঠান গৃহ থেকে অতিরিক্ত খাবার মুহূর্তে শেয়ার করুন। যাচাইকৃত এনজিও ও স্বেচ্ছাসেবকরা নষ্ট হওয়ার আগেই তা পৌঁছে দেন।',
+    loginTab: 'লগ ইন',
+    regTab: 'অ্যাকাউন্ট খুলুন',
+    loginBtn: 'প্লেটব্যাকে লগ ইন করুন',
+    regBtn: 'অ্যাকাউন্ট তৈরি করুন',
+    postTitle: '🍲 অতিরিক্ত খাবার পোস্ট করুন',
+    yourListings: '📦 আপনার তালিকা',
+    availTitle: '🗺️ আপনার আশেপাশে উপলব্ধ',
+    pickupsTitle: '🚚 আপনার সক্রিয় পিকআপ',
+    rescuesTitle: '🏆 সম্পন্ন উদ্ধার',
+    logout: 'লগ আউট',
+  },
+};
+const tr = (k) => (T[lang] && T[lang][k]) || T.en[k] || k;
 
 const LABEL = {
   available: 'Available',
@@ -23,11 +70,18 @@ const LABEL = {
   cancelled: 'Cancelled',
 };
 
+const DIET_META = {
+  veg: { icon: '🥬', label: 'Pure Veg' },
+  nonveg: { icon: '🍗', label: 'Non-Veg' },
+  jain: { icon: '🪷', label: 'Jain' },
+  packaged: { icon: '📦', label: 'Packaged' },
+};
+
 const FOOD_PRESETS = [
-  { label: '🍛 Rice, dal & veg', text: 'Rice, dal and mixed vegetables', servings: 35 },
-  { label: '🫓 Chapati & curry', text: 'Chapati and curry', servings: 25 },
-  { label: '🍱 Event buffet', text: 'Event buffet surplus meals', servings: 60 },
-  { label: '🥐 Snacks & bread', text: 'Fresh snacks and packaged bread', servings: 20 },
+  { label: '🍛 Rice, dal & veg', text: 'Rice, dal and mixed vegetables', servings: 35, dietary: 'veg' },
+  { label: '🫓 Chapati & curry', text: 'Chapati and chicken curry', servings: 25, dietary: 'nonveg' },
+  { label: '🍱 Event buffet', text: 'Event buffet surplus meals', servings: 60, dietary: 'veg' },
+  { label: '🥐 Snacks & bread', text: 'Fresh snacks and packaged bread', servings: 20, dietary: 'packaged' },
 ];
 
 async function api(path, method = 'GET', body) {
@@ -41,7 +95,7 @@ async function api(path, method = 'GET', body) {
   return d;
 }
 
-/* ---------- Theme Toggle ---------- */
+/* ---------- Theme & Language ---------- */
 function initTheme() {
   const saved = localStorage.getItem('plateback-theme');
   if (saved === 'light' || saved === 'dark') {
@@ -54,6 +108,103 @@ function initTheme() {
     document.documentElement.dataset.theme = next;
     localStorage.setItem('plateback-theme', next);
   };
+}
+
+function applyI18n() {
+  $$('[data-i18n]').forEach((el) => { el.textContent = tr(el.dataset.i18n); });
+  const lb = $('#lang-btn');
+  if (lb) lb.textContent = lang === 'en' ? 'বাংলা' : 'EN';
+  const out = $('#logout');
+  if (out) out.textContent = tr('logout');
+}
+
+function initLanguage() {
+  applyI18n();
+  $('#lang-btn').onclick = () => {
+    lang = lang === 'en' ? 'bn' : 'en';
+    localStorage.setItem('plateback-lang', lang);
+    applyI18n();
+    render();
+  };
+}
+
+/* ---------- Sound Chime & Notifications ---------- */
+function playChime() {
+  if (!soundOn || typeof AudioContext === 'undefined') return;
+  try {
+    const ctx = new AudioContext();
+    [523.25, 659.25].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.06, ctx.currentTime + i * 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.12 + 0.25);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + i * 0.12);
+      osc.stop(ctx.currentTime + i * 0.12 + 0.26);
+    });
+  } catch {}
+}
+
+function renderNotifPopover() {
+  const badge = $('#notif-badge');
+  const pop = $('#notif-popover');
+  if (badge) {
+    badge.hidden = unreadCount === 0;
+    badge.textContent = unreadCount > 9 ? '9+' : String(unreadCount);
+  }
+  if (!pop || pop.hidden) return;
+  pop.innerHTML = `
+    <div class="notif-head">
+      <span>🔔 Live Alerts</span>
+      <div class="chip-row">
+        <button type="button" class="chip" id="sound-toggle">${soundOn ? '🔊 Sound On' : '🔇 Muted'}</button>
+        ${notifications.length ? '<button type="button" class="chip" id="notif-clear">Clear</button>' : ''}
+      </div>
+    </div>
+    <div class="notif-list">
+      ${notifications.length ? notifications.map((n) => `
+        <div class="notif-item">
+          <div>${esc(n.text)}</div>
+          <small>${esc(n.time)}</small>
+        </div>`).join('') : '<div class="hint" style="padding:12px;text-align:center">No live alerts yet. Updates appear here in real time.</div>'}
+    </div>`;
+
+  const st = $('#sound-toggle', pop);
+  if (st) st.onclick = () => {
+    soundOn = !soundOn;
+    localStorage.setItem('plateback-sound', soundOn ? 'on' : 'off');
+    renderNotifPopover();
+  };
+  const cl = $('#notif-clear', pop);
+  if (cl) cl.onclick = () => { notifications = []; unreadCount = 0; renderNotifPopover(); };
+}
+
+function pushNotification(text) {
+  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  notifications.unshift({ text, time });
+  if (notifications.length > 20) notifications.pop();
+  unreadCount++;
+  renderNotifPopover();
+  playChime();
+}
+
+function initNotifications() {
+  const btn = $('#notif-btn');
+  const pop = $('#notif-popover');
+  btn.onclick = (e) => {
+    e.stopPropagation();
+    pop.hidden = !pop.hidden;
+    if (!pop.hidden) unreadCount = 0;
+    renderNotifPopover();
+  };
+  document.addEventListener('click', (e) => {
+    if (!pop.hidden && !pop.contains(e.target) && e.target !== btn) {
+      pop.hidden = true;
+    }
+  });
 }
 
 /* ---------- Spring Toast ---------- */
@@ -130,7 +281,7 @@ function burstConfetti() {
   requestAnimationFrame(tick);
 }
 
-/* ---------- Time & Freshness Helpers ---------- */
+/* ---------- Time, Dietary & Rating Helpers ---------- */
 function leftInfo(expires, created) {
   const diffMin = Math.round((expires - Date.now()) / 60000);
   if (diffMin <= 0) return { text: 'Expired', pct: 0, state: 'urgent', mins: 0 };
@@ -169,6 +320,26 @@ function refreshCountdowns() {
 }
 
 const pill = (s) => `<span class="pill ${esc(s)}">${esc(LABEL[s] || s)}</span>`;
+const dietBadge = (d) => {
+  const m = DIET_META[d] || DIET_META.veg;
+  return `<span class="diet-tag ${esc(d || 'veg')}">${m.icon} ${esc(m.label)}</span>`;
+};
+const donorRatingHTML = (l) => l.donor_rating ? `<span class="rating-pill" title="Donor rating">⭐ ${Number(l.donor_rating).toFixed(1)} (${Number(l.donor_rating_count)})</span>` : '';
+
+function handoverHTML(l, peerRole) {
+  if (l.status !== 'claimed' || !l.pickup_code) return '';
+  const phone = peerRole === 'donor' ? l.receiver_phone : l.donor_phone;
+  const peerLabel = peerRole === 'donor' ? 'Receiver' : 'Donor';
+  const cleanPhone = phone ? String(phone).replace(/[^+\d]/g, '') : '';
+  return `
+    <div class="handover-box">
+      <div>
+        <span class="hint">Handover PIN:</span>
+        <button type="button" class="pin-code" data-copy-pin="${esc(l.pickup_code)}" title="Click to copy PIN">🔐 ${esc(l.pickup_code)}</button>
+      </div>
+      ${cleanPhone ? `<a class="btn ghost sm" href="tel:${esc(cleanPhone)}">📞 Call ${peerLabel}</a>` : ''}
+    </div>`;
+}
 
 function skeletons(n = 3) {
   return `<div class="card-list">${Array.from({ length: n }, () => '<div class="skeleton"></div>').join('')}</div>`;
@@ -203,20 +374,22 @@ function dropIcon() {
   });
 }
 
-/* ---------- Modal Helper ---------- */
+/* ---------- Modals: Claim, Rate, Leaderboard ---------- */
 function closeModal() { $('#modal-root').innerHTML = ''; }
+
 function openConfirmClaim(listing, onConfirm) {
   const info = leftInfo(listing.expires, listing.created);
   $('#modal-root').innerHTML = `
-    <div class="modal-backdrop" id="claim-backdrop">
+    <div class="modal-backdrop" id="modal-backdrop">
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <h3 id="modal-title">Claim this surplus meal?</h3>
-        <div class="meta">Only one organisation can claim a listing. Confirm once you’re ready to pick it up.</div>
+        <div class="meta">Only one organisation can claim a listing. A 4-digit Handover PIN will be generated for safe pickup.</div>
         <div class="modal-details">
-          <div><strong>Food:</strong> ${esc(listing.food)}</div>
+          <div><strong>Food:</strong> ${esc(listing.food)} ${dietBadge(listing.dietary)}</div>
           <div><strong>Servings:</strong> ${Number(listing.servings)} meals</div>
-          <div><strong>Donor:</strong> ${esc(listing.donor)}</div>
+          <div><strong>Donor:</strong> ${esc(listing.donor)} ${donorRatingHTML(listing)}</div>
           <div><strong>Location:</strong> ${esc(listing.area)}${listing.address ? ', ' + esc(listing.address) : ''}</div>
+          ${listing.notes ? `<div><strong>Note:</strong> ${esc(listing.notes)}</div>` : ''}
           <div><strong>Window:</strong> <span class="${info.state === 'urgent' ? 'time-txt urgent' : ''}">${info.text}</span></div>
         </div>
         <div class="modal-actions">
@@ -226,7 +399,7 @@ function openConfirmClaim(listing, onConfirm) {
       </div>
     </div>`;
   $('#m-cancel').onclick = closeModal;
-  $('#claim-backdrop').onclick = (e) => { if (e.target.id === 'claim-backdrop') closeModal(); };
+  $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
   $('#m-ok').onclick = async () => {
     const btn = $('#m-ok');
     btn.disabled = true;
@@ -234,6 +407,103 @@ function openConfirmClaim(listing, onConfirm) {
     closeModal();
     await onConfirm();
   };
+}
+
+function openRateModal(listing) {
+  let chosen = 5;
+  $('#modal-root').innerHTML = `
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="rate-title">
+        <h3 id="rate-title">Rate your pickup</h3>
+        <div class="meta">Share quick feedback for <strong>${esc(listing.donor)}</strong> (${esc(listing.food)}).</div>
+        <div class="star-picker" id="stars">
+          ${[1, 2, 3, 4, 5].map((s) => `<button type="button" class="star-btn active" data-star="${s}" aria-label="${s} stars">⭐</button>`).join('')}
+        </div>
+        <label>Feedback (optional)
+          <input id="rate-comment" maxlength="240" placeholder="e.g. Fresh food, smooth handover at gate">
+        </label>
+        <div class="modal-actions" style="margin-top:16px">
+          <button class="btn ghost" type="button" id="r-cancel">Cancel</button>
+          <button class="btn" type="button" id="r-submit">Submit rating</button>
+        </div>
+      </div>
+    </div>`;
+
+  const paintStars = () => {
+    $$('[data-star]').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.star) <= chosen);
+      b.style.opacity = Number(b.dataset.star) <= chosen ? '1' : '0.4';
+    });
+  };
+  $$('[data-star]').forEach((b) => {
+    b.onclick = () => { chosen = Number(b.dataset.star); paintStars(); };
+  });
+  $('#r-cancel').onclick = closeModal;
+  $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
+  $('#r-submit').onclick = () => {
+    const comment = $('#rate-comment').value.trim();
+    closeModal();
+    guard(() => api(`/listings/${listing.id}/rate`, 'POST', { stars: chosen, comment }), 'Thank you for rating!', { celebrate: chosen >= 4 });
+  };
+}
+
+async function openImpactModal() {
+  $('#modal-root').innerHTML = `
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <h3>🏆 Community Impact Leaderboard</h3>
+        <div class="meta">Loading Agartala rescue stats…</div>
+      </div>
+    </div>`;
+  $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
+  try {
+    const data = await api('/impact');
+    const maxArea = Math.max(1, ...data.byArea.map((a) => a.meals));
+    $('#modal-root').innerHTML = `
+      <div class="modal-backdrop" id="modal-backdrop">
+        <div class="modal-card" role="dialog" aria-modal="true" style="max-height:85vh;overflow-y:auto">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <h3 style="margin:0">🏆 Impact Leaderboard</h3>
+            <button type="button" class="btn ghost sm" id="lb-close">Close</button>
+          </div>
+
+          <div class="lb-section">
+            <h4>Top Food Donors</h4>
+            ${data.topDonors.length ? data.topDonors.map((d, i) => `
+              <div class="lb-row">
+                <span>${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '•'} <strong>${esc(d.name)}</strong> ${d.rating ? `<span class="rating-pill">⭐ ${d.rating}</span>` : ''}</span>
+                <strong>${Number(d.meals)} meals</strong>
+              </div>`).join('') : '<div class="hint">No completed rescues yet.</div>'}
+          </div>
+
+          <div class="lb-section">
+            <h4>Top NGOs & Volunteers</h4>
+            ${data.topReceivers.length ? data.topReceivers.map((r, i) => `
+              <div class="lb-row">
+                <span>${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '•'} <strong>${esc(r.name)}</strong></span>
+                <strong>${Number(r.meals)} meals (${Number(r.pickups)} pickups)</strong>
+              </div>`).join('') : '<div class="hint">No NGO rescues yet.</div>'}
+          </div>
+
+          <div class="lb-section">
+            <h4>Agartala Area Breakdown</h4>
+            ${data.byArea.length ? data.byArea.map((a) => `
+              <div style="margin-bottom:8px">
+                <div style="display:flex;justify-content:space-between;font-size:13px">
+                  <span>📍 ${esc(a.area)}</span>
+                  <span><strong>${Number(a.meals)}</strong> rescued · ${Number(a.live)} live</span>
+                </div>
+                <div class="area-bar-track"><div class="area-bar-fill" style="width:${Math.max(4, Math.round((a.meals / maxArea) * 100))}%"></div></div>
+              </div>`).join('') : '<div class="hint">No area activity yet.</div>'}
+          </div>
+        </div>
+      </div>`;
+    $('#lb-close').onclick = closeModal;
+    $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
+  } catch (e) {
+    closeModal();
+    toast(e.message, 'err');
+  }
 }
 
 /* ---------- Stats & Guard ---------- */
@@ -266,13 +536,13 @@ function authView() {
   $('#app').innerHTML = `
     <section class="hero-grid">
       <div class="hero-copy">
-        <span class="eyebrow">✨ Real-time food rescue for Agartala</span>
-        <h1>Good food shouldn’t go in the bin.</h1>
-        <p class="hero-lead">Hostels, restaurants, and event halls share surplus meals in seconds. Verified NGOs and volunteers claim and deliver them before expiry.</p>
+        <span class="eyebrow">${tr('heroEyebrow')}</span>
+        <h1>${tr('heroTitle')}</h1>
+        <p class="hero-lead">${tr('heroLead')}</p>
         <div class="flow-steps">
-          <div class="flow-step" style="--i:0"><span class="step-num">1</span><div><strong>Post in 30 seconds</strong><span>Add servings, safety window, and drop a pickup pin on the map.</span></div></div>
-          <div class="flow-step" style="--i:1"><span class="step-num">2</span><div><strong>Verified NGOs claim atomically</strong><span>Exact pickup addresses stay private until an admin approves the receiver.</span></div></div>
-          <div class="flow-step" style="--i:2"><span class="step-num">3</span><div><strong>Track every meal rescued</strong><span>Live freshness countdowns and instant pickup confirmation.</span></div></div>
+          <div class="flow-step" style="--i:0"><span class="step-num">1</span><div><strong>Post in 30 seconds</strong><span>Add servings, dietary tag, safety window, and a pickup pin.</span></div></div>
+          <div class="flow-step" style="--i:1"><span class="step-num">2</span><div><strong>Verified NGOs claim with PIN</strong><span>Atomic claim generates a 4-digit handover PIN and shares phone contact.</span></div></div>
+          <div class="flow-step" style="--i:2"><span class="step-num">3</span><div><strong>Rate & track community impact</strong><span>Live freshness bars, area leaderboard, and instant alerts.</span></div></div>
         </div>
         ${areaNames.length ? `<div class="area-ribbon">${areaNames.map((a, i) => `<span class="mini-tag" style="--i:${i}">📍 ${esc(a)}</span>`).join('')}</div>` : ''}
       </div>
@@ -280,8 +550,8 @@ function authView() {
       <div class="auth-panel">
         <div class="tabs" style="--tab-count:2;--tab-index:${reg ? 1 : 0}">
           <div class="tab-indicator"></div>
-          <button type="button" class="${reg ? '' : 'active'}" data-m="login">Log in</button>
-          <button type="button" class="${reg ? 'active' : ''}" data-m="register">Create account</button>
+          <button type="button" class="${reg ? '' : 'active'}" data-m="login">${tr('loginTab')}</button>
+          <button type="button" class="${reg ? 'active' : ''}" data-m="register">${tr('regTab')}</button>
         </div>
 
         <form class="box" id="auth">
@@ -303,7 +573,7 @@ function authView() {
             </div>
           </label>
           <div class="err full" id="err"></div>
-          <button class="btn full" type="submit">${reg ? 'Create account' : 'Log in to Plateback'}</button>
+          <button class="btn full" type="submit">${reg ? tr('regBtn') : tr('loginBtn')}</button>
         </form>
 
         ${!reg ? `
@@ -385,7 +655,7 @@ async function donorView() {
   $('#app').innerHTML = `
     <div class="dash-grid">
       <div>
-        <h2>🍲 Post surplus food</h2>
+        <h2>${tr('postTitle')}</h2>
         <form class="box" id="post">
           <div class="full">
             <div class="hint" style="margin-bottom:6px">Quick presets</div>
@@ -397,6 +667,14 @@ async function donorView() {
           <label class="full">What food is it?
             <input name="food" required minlength="2" placeholder="e.g. Rice, dal and vegetables">
           </label>
+
+          <div class="full">
+            <div class="hint" style="margin-bottom:6px">Dietary category</div>
+            <input type="hidden" name="dietary" value="veg">
+            <div class="chip-row" id="diet-chips">
+              ${Object.entries(DIET_META).map(([k, v]) => `<button type="button" class="chip ${k === 'veg' ? 'active' : ''}" data-diet="${k}">${v.icon} ${v.label}</button>`).join('')}
+            </div>
+          </div>
 
           <label>Servings
             <input name="servings" type="number" min="1" max="1000" value="25" required>
@@ -420,11 +698,15 @@ async function donorView() {
             <input name="address" required placeholder="e.g. Kitchen back door">
           </label>
 
+          <label class="full">Pickup notes / container info (optional)
+            <input name="notes" maxlength="200" placeholder="e.g. Bring steel vessels; call security at Gate 2">
+          </label>
+
           <div class="full">
             <div class="hint" style="margin-bottom:6px">Click the map (or drag the pin) to mark the exact pickup location.</div>
             <div class="map-shell" style="margin-bottom:0">
               <button type="button" class="btn ghost sm map-overlay-btn" id="gps-btn">📍 Use my GPS</button>
-              <div id="pick" class="map" style="height:260px"></div>
+              <div id="pick" class="map" style="height:250px"></div>
             </div>
           </div>
 
@@ -434,7 +716,7 @@ async function donorView() {
 
       <div>
         <div class="toolbar" style="margin-top:26px">
-          <h2 style="margin:0">📦 Your listings (${mine.length})</h2>
+          <h2 style="margin:0">${tr('yourListings')} (${mine.length})</h2>
         </div>
         <div class="tabs" style="--tab-count:3;--tab-index:${donorTab === 'all' ? 0 : donorTab === 'active' ? 1 : 2}">
           <div class="tab-indicator"></div>
@@ -449,11 +731,15 @@ async function donorView() {
               <div class="card-main">
                 <h3>
                   <span>${esc(l.food)}</span>
+                  ${dietBadge(l.dietary)}
                   <span class="servings-badge">${Number(l.servings)} servings</span>
                 </h3>
                 <div class="meta">📍 ${esc(l.area)} · ${esc(l.address)}</div>
+                ${l.notes ? `<div class="note-line">📝 ${esc(l.notes)}</div>` : ''}
                 ${l.status === 'available' ? freshnessHTML(l) : ''}
                 ${donorStepper(l)}
+                ${handoverHTML(l, 'donor')}
+                ${l.rating ? `<div class="meta" style="margin-top:6px"><span class="rating-pill">${'⭐'.repeat(l.rating.stars)}</span> ${l.rating.comment ? '“' + esc(l.rating.comment) + '”' : ''}</div>` : ''}
               </div>
               <div class="card-actions">
                 ${pill(l.status)}
@@ -496,11 +782,18 @@ async function donorView() {
     );
   };
 
+  const setDiet = (val) => {
+    $('[name=dietary]').value = val;
+    $$('#diet-chips [data-diet]').forEach((c) => c.classList.toggle('active', c.dataset.diet === val));
+  };
+  $$('#diet-chips [data-diet]').forEach((b) => { b.onclick = () => setDiet(b.dataset.diet); });
+
   $$('[data-preset]').forEach((b) => {
     b.onclick = () => {
       const p = FOOD_PRESETS[Number(b.dataset.preset)];
       $('[name=food]').value = p.text;
       $('[name=servings]').value = p.servings;
+      setDiet(p.dietary);
       toast(`Filled preset: ${p.text}`);
     };
   });
@@ -528,6 +821,18 @@ async function donorView() {
       { cardEl: b.closest('.card') }
     );
   });
+
+  bindPinCopy();
+}
+
+function bindPinCopy() {
+  $$('[data-copy-pin]').forEach((b) => {
+    b.onclick = () => {
+      const pin = b.dataset.copyPin;
+      navigator.clipboard?.writeText(pin).catch(() => {});
+      toast(`Handover PIN ${pin} copied`);
+    };
+  });
 }
 
 /* ---------- Receiver View ---------- */
@@ -540,7 +845,7 @@ async function receiverView() {
   if (!uniqueAreas.includes(areaFilter)) areaFilter = 'All';
 
   const visible = list
-    .filter((l) => areaFilter === 'All' || l.area === areaFilter)
+    .filter((l) => (areaFilter === 'All' || l.area === areaFilter) && (dietFilter === 'All' || (l.dietary || 'veg') === dietFilter))
     .sort((a, b) => sortBy === 'servings' ? b.servings - a.servings : a.expires - b.expires);
 
   const urgentOne = list.find((l) => leftInfo(l.expires, l.created).mins <= 45);
@@ -565,7 +870,7 @@ async function receiverView() {
       </div>` : ''}
 
     <div class="toolbar">
-      <h2 style="margin:0">🗺️ Available near you (${visible.length})</h2>
+      <h2 style="margin:0">${tr('availTitle')} (${visible.length})</h2>
       <div class="chip-row">
         <button type="button" class="chip ${sortBy === 'expires' ? 'active' : ''}" data-sort="expires">⏱️ Expiring soonest</button>
         <button type="button" class="chip ${sortBy === 'servings' ? 'active' : ''}" data-sort="servings">🍱 Most servings</button>
@@ -573,8 +878,14 @@ async function receiverView() {
     </div>
 
     ${list.length ? `
-      <div class="chip-row" style="margin-bottom:14px">
-        ${uniqueAreas.map((a) => `<button type="button" class="chip ${areaFilter === a ? 'active' : ''}" data-area="${esc(a)}">${esc(a)}</button>`).join('')}
+      <div class="toolbar" style="margin-bottom:14px">
+        <div class="chip-row">
+          ${uniqueAreas.map((a) => `<button type="button" class="chip ${areaFilter === a ? 'active' : ''}" data-area="${esc(a)}">${esc(a)}</button>`).join('')}
+        </div>
+        <div class="chip-row">
+          <button type="button" class="chip ${dietFilter === 'All' ? 'active' : ''}" data-df="All">All food</button>
+          ${Object.entries(DIET_META).map(([k, v]) => `<button type="button" class="chip ${dietFilter === k ? 'active' : ''}" data-df="${k}">${v.icon} ${v.label}</button>`).join('')}
+        </div>
       </div>` : ''}
 
     <div class="dash-grid">
@@ -592,20 +903,22 @@ async function receiverView() {
               <div class="card-main">
                 <h3>
                   <span>${esc(l.food)}</span>
+                  ${dietBadge(l.dietary)}
                   <span class="servings-badge">${Number(l.servings)} servings</span>
                 </h3>
-                <div class="meta">🏠 ${esc(l.donor)} · 📍 ${esc(l.area)}${l.address ? ', ' + esc(l.address) : ''}</div>
+                <div class="meta">🏠 ${esc(l.donor)} ${donorRatingHTML(l)} · 📍 ${esc(l.area)}${l.address ? ', ' + esc(l.address) : ''}</div>
+                ${l.notes ? `<div class="note-line">📝 ${esc(l.notes)}</div>` : ''}
                 ${freshnessHTML(l)}
               </div>
               <div class="card-actions">
                 <button class="btn" data-claim="${l.id}" ${me.verified ? '' : 'disabled'}>Claim</button>
               </div>
             </div>`;
-        }).join('') : '<div class="empty"><span class="empty-emoji">🍽️</span>No surplus listings match right now. Live updates will appear automatically!</div>'}
+        }).join('') : '<div class="empty"><span class="empty-emoji">🍽️</span>No surplus listings match your filters right now.</div>'}
       </div>
     </div>
 
-    <h2>🚚 Your active pickups (${pending.length})</h2>
+    <h2>${tr('pickupsTitle')} (${pending.length})</h2>
     <div class="card-list">
       ${pending.length ? pending.map((l, i) => {
         const hasCoords = Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lng));
@@ -613,12 +926,15 @@ async function receiverView() {
         return `
           <div class="card" style="--i:${i}">
             <div class="card-main">
-              <h3><span>${esc(l.food)}</span><span class="servings-badge">${Number(l.servings)} servings</span></h3>
+              <h3><span>${esc(l.food)}</span>${dietBadge(l.dietary)}<span class="servings-badge">${Number(l.servings)} servings</span></h3>
               <div class="meta">🏠 ${esc(l.donor)} · 📍 ${esc(l.area)}, ${esc(l.address)}</div>
+              ${l.notes ? `<div class="note-line">📝 ${esc(l.notes)}</div>` : ''}
               ${freshnessHTML(l)}
+              ${handoverHTML(l, 'receiver')}
             </div>
             <div class="card-actions">
               ${mapsUrl ? `<a class="btn ghost sm" href="${mapsUrl}" target="_blank" rel="noopener noreferrer">🧭 Directions</a>` : ''}
+              <button class="btn danger sm" data-unclaim="${l.id}">Release</button>
               <button class="btn" data-pick="${l.id}">Mark picked up</button>
             </div>
           </div>`;
@@ -626,15 +942,18 @@ async function receiverView() {
     </div>
 
     ${rescued.length ? `
-      <h2>🏆 Completed rescues (${rescued.length})</h2>
+      <h2>${tr('rescuesTitle')} (${rescued.length})</h2>
       <div class="card-list">
-        ${rescued.slice(0, 6).map((l, i) => `
+        ${rescued.slice(0, 8).map((l, i) => `
           <div class="card" style="--i:${i}">
             <div class="card-main">
-              <h3><span>${esc(l.food)}</span><span class="servings-badge">${Number(l.servings)} meals</span></h3>
+              <h3><span>${esc(l.food)}</span>${dietBadge(l.dietary)}<span class="servings-badge">${Number(l.servings)} meals</span></h3>
               <div class="meta">From ${esc(l.donor)} · ${esc(l.area)}</div>
+              ${l.rating ? `<div class="meta" style="margin-top:4px"><span class="rating-pill">${'⭐'.repeat(l.rating.stars)} Rated</span> ${l.rating.comment ? '· “' + esc(l.rating.comment) + '”' : ''}</div>` : ''}
             </div>
-            ${pill('picked')}
+            <div class="card-actions">
+              ${l.rating ? pill('picked') : `<button class="btn ghost sm" data-rate="${l.id}">⭐ Rate donor</button>`}
+            </div>
           </div>`).join('')}
       </div>` : ''}
   `;
@@ -675,6 +994,7 @@ async function receiverView() {
   });
 
   $$('[data-area]').forEach((b) => { b.onclick = () => { areaFilter = b.dataset.area; receiverView(); }; });
+  $$('[data-df]').forEach((b) => { b.onclick = () => { dietFilter = b.dataset.df; receiverView(); }; });
   $$('[data-sort]').forEach((b) => { b.onclick = () => { sortBy = b.dataset.sort; receiverView(); }; });
 
   $$('[data-claim]').forEach((b) => {
@@ -682,11 +1002,19 @@ async function receiverView() {
       const listing = visible.find((x) => x.id === Number(b.dataset.claim));
       if (!listing) return;
       openConfirmClaim(listing, () =>
-        guard(() => api(`/listings/${listing.id}/claim`, 'POST'), 'Claimed! Head to the pickup spot before expiry.', {
+        guard(() => api(`/listings/${listing.id}/claim`, 'POST'), 'Claimed! Share the Handover PIN on pickup.', {
           cardEl: b.closest('.card'),
         })
       );
     };
+  });
+
+  $$('[data-unclaim]').forEach((b) => {
+    b.onclick = () => guard(
+      () => api(`/listings/${b.dataset.unclaim}/unclaim`, 'POST'),
+      'Claim released so another NGO can rescue it',
+      { cardEl: b.closest('.card') }
+    );
   });
 
   $$('[data-pick]').forEach((b) => {
@@ -696,9 +1024,38 @@ async function receiverView() {
       { celebrate: true, cardEl: b.closest('.card') }
     );
   });
+
+  $$('[data-rate]').forEach((b) => {
+    b.onclick = () => {
+      const listing = rescued.find((x) => x.id === Number(b.dataset.rate));
+      if (listing) openRateModal(listing);
+    };
+  });
+
+  bindPinCopy();
 }
 
-/* ---------- Admin View ---------- */
+/* ---------- Admin View & CSV Export ---------- */
+function exportCsv(listings) {
+  const safeCell = (v) => {
+    let s = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  const header = ['ID', 'Food', 'Dietary', 'Servings', 'Donor', 'Receiver', 'Area', 'Status', 'Created'];
+  const rows = listings.map((l) => [
+    l.id, l.food, l.dietary, l.servings, l.donor, l.receiver || '', l.area, l.status, new Date(l.created).toISOString(),
+  ]);
+  const csv = [header, ...rows].map((r) => r.map(safeCell).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `plateback-report-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast('CSV report downloaded');
+}
+
 async function adminView() {
   killMap();
   const [users, listings] = await Promise.all([api('/admin/users'), api('/admin/listings')]);
@@ -721,7 +1078,10 @@ async function adminView() {
 
     <div class="toolbar">
       <h2 style="margin:0">🛡️ Receiver approvals</h2>
-      <input id="admin-search" type="search" value="${esc(adminQuery)}" placeholder="Search NGOs, food, or donors…" style="max-width:280px">
+      <div class="chip-row">
+        <input id="admin-search" type="search" value="${esc(adminQuery)}" placeholder="Search NGOs, food, or donors…" style="max-width:260px">
+        <button type="button" class="btn ghost sm" id="export-csv">⬇️ Export CSV</button>
+      </div>
     </div>
 
     <div class="card-list">
@@ -742,7 +1102,7 @@ async function adminView() {
       ${fListings.length ? fListings.map((l, i) => `
         <div class="card" style="--i:${i}">
           <div class="card-main">
-            <h3><span>${esc(l.food)}</span><span class="servings-badge">${Number(l.servings)} servings</span></h3>
+            <h3><span>${esc(l.food)}</span>${dietBadge(l.dietary)}<span class="servings-badge">${Number(l.servings)} servings</span></h3>
             <div class="meta">🏠 ${esc(l.donor)} · 📍 ${esc(l.area)}${l.receiver ? ' · Claimed by ' + esc(l.receiver) : ''}</div>
           </div>
           <div class="card-actions">
@@ -751,6 +1111,8 @@ async function adminView() {
           </div>
         </div>`).join('') : '<div class="empty"><span class="empty-emoji">📭</span>No matching listings.</div>'}
     </div>`;
+
+  $('#export-csv').onclick = () => exportCsv(listings);
 
   const searchEl = $('#admin-search');
   searchEl.oninput = (e) => {
@@ -799,6 +1161,7 @@ function renderUserChip() {
 async function render({ showSkeleton = false } = {}) {
   stats();
   renderUserChip();
+  applyI18n();
   $('#logout').hidden = !me;
   if (!me) { killMap(); return authView(); }
   if (showSkeleton) $('#app').innerHTML = skeletons(3);
@@ -815,15 +1178,22 @@ function connectEvents() {
   if (typeof EventSource === 'undefined') return;
   if (sse) sse.close();
   sse = new EventSource('/api/events');
-  sse.addEventListener('update', () => {
+  sse.addEventListener('update', (ev) => {
     const chip = $('#live-chip');
     if (chip) {
       chip.classList.add('flash');
       setTimeout(() => chip.classList.remove('flash'), 900);
     }
+    try {
+      const payload = JSON.parse(ev.data || '{}');
+      if (payload.action === 'created') pushNotification(`New surplus food in ${payload.area || 'Agartala'}: ${payload.food || ''} (${payload.servings || ''} servings)`);
+      else if (payload.action === 'claimed') pushNotification(`Surplus listing claimed in ${payload.area || 'Agartala'}`);
+      else if (payload.action === 'picked') pushNotification('A food rescue pickup was just completed!');
+      else if (payload.action === 'released') pushNotification('A claimed listing was released and is available again.');
+      else if (payload.action === 'verified') pushNotification('An NGO verification status was updated.');
+    } catch {}
     stats();
     if (me && !$('#modal-root').innerHTML) {
-      // Avoid interrupting a donor actively typing in the post form
       const activeTag = document.activeElement?.tagName;
       if (me.role === 'donor' && (activeTag === 'INPUT' || activeTag === 'SELECT')) return;
       render();
@@ -831,6 +1201,7 @@ function connectEvents() {
   });
 }
 
+$('#impact-btn').onclick = openImpactModal;
 $('#logout').onclick = async () => {
   await api('/logout', 'POST');
   me = null;
@@ -839,6 +1210,8 @@ $('#logout').onclick = async () => {
 };
 
 initTheme();
+initLanguage();
+initNotifications();
 setInterval(refreshCountdowns, 15000);
 (async () => {
   areas = await api('/areas');

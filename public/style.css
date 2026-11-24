@@ -1059,3 +1059,173 @@ input:focus, select:focus {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- Notifications, Dietary, Handover PIN, Ratings & Leaderboard ---------- */
+.notif-wrap { position: relative; }
+.notif-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--red);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--surface);
+  animation: popIn 0.25s var(--ease-spring);
+}
+.notif-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  width: min(330px, 90vw);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-lg);
+  padding: 12px;
+  z-index: 800;
+  animation: popIn 0.25s var(--ease-spring);
+}
+.notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 700;
+}
+.notif-list {
+  display: grid;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.notif-item {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.notif-item small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+
+.diet-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid transparent;
+}
+.diet-tag.veg { background: rgba(34, 136, 88, 0.12); color: var(--green); border-color: rgba(34, 136, 88, 0.25); }
+.diet-tag.nonveg { background: var(--red-soft); color: var(--red); border-color: rgba(196, 62, 41, 0.25); }
+.diet-tag.jain { background: var(--gold-soft); color: var(--gold); border-color: rgba(229, 154, 22, 0.25); }
+.diet-tag.packaged { background: var(--blue-soft); color: var(--blue); border-color: rgba(35, 93, 147, 0.25); }
+
+.note-line {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--ink);
+  background: var(--bg-elev);
+  border-left: 3px solid var(--gold);
+  padding: 5px 9px;
+  border-radius: 0 8px 8px 0;
+}
+
+.handover-box {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--blue-soft);
+  border: 1px dashed rgba(35, 93, 147, 0.4);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.pin-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.rating-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--gold);
+}
+.star-picker {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+.star-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  font-size: 22px;
+  cursor: pointer;
+  transition: transform 0.2s var(--ease-spring), border-color 0.2s, background-color 0.2s;
+}
+.star-btn:hover, .star-btn.active {
+  transform: scale(1.12);
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+
+.lb-section { margin-top: 14px; }
+.lb-section h4 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.lb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  margin-bottom: 6px;
+  font-size: 13.5px;
+}
+.area-bar-track {
+  height: 7px;
+  border-radius: 99px;
+  background: var(--line);
+  margin-top: 5px;
+  overflow: hidden;
+}
+.area-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--green), var(--green-bright));
+}
+
+@media (max-width: 620px) {
+  .hide-sm { display: none; }
+}
