@@ -1,0 +1,14 @@
+{
+  "name": "plateback",
+  "version": "1.0.0",
+  "description": "Food redistribution platform connecting donors with verified NGOs and volunteers",
+  "main": "server.js",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node --no-warnings server.js",
+    "dev": "node --no-warnings --watch server.js",
+    "seed": "node --no-warnings src/seed.js",
+    "test": "node --no-warnings --test"
+  },
+  "license": "MIT"
+}
