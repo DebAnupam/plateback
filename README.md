@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Plateback
 
 A web platform that connects people with surplus food (hostels, restaurants, event halls) to verified NGOs and volunteers, before the food expires. Built for Agartala, Tripura.
@@ -59,3 +60,6 @@ Any host that runs Node 22 works (Render, Railway, Fly.io). Use a persistent dis
 - Volunteer delivery assignment
 - Bengali language support
 - PostgreSQL option for multi-server hosting
+=======
+# plateback
+>>>>>>> 7357668b0d05d9e4120ba03f1931e0cb3890b8cd
