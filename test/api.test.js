@@ -140,3 +140,62 @@ test('dietary tags, pickup PIN, unclaim, ratings, and impact leaderboard', async
   assert.ok(impact.data.topReceivers.some((r) => r.name === 'User r5'));
   assert.ok(impact.data.byArea.some((a) => a.area === 'Battala' && a.meals >= 20));
 });
+
+test('NGO verification proof submission, document access, and admin review feedback', async () => {
+  const ngo = client(), other = client(), admin = client();
+  await reg(ngo, 'receiver', 'ngo_proof');
+  await reg(other, 'receiver', 'ngo_other');
+  assert.strictEqual((await admin('POST', '/api/login', { email: 'admin@t.io', password: 'adminpass1' })).status, 200);
+
+  // Reject unsafe/invalid document MIME types (e.g. SVG or HTML)
+  const bad = await ngo('POST', '/api/receiver/verification', {
+    org_type: 'Registered NGO / Trust',
+    reg_number: 'TR/2025/001',
+    org_address: 'Battala Main Road, Agartala',
+    proof_doc_name: 'bad.svg',
+    proof_doc_data: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+  });
+  assert.strictEqual(bad.status, 400);
+
+  // Valid PNG proof submission
+  const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const ok = await ngo('POST', '/api/receiver/verification', {
+    org_type: 'Registered NGO / Trust',
+    reg_number: 'TR/2025/0099',
+    org_address: 'Palace Compound, Agartala',
+    proof_url: 'https://ngodarpan.gov.in',
+    org_about: 'Serving 50 evening meals daily',
+    proof_doc_name: 'cert.png',
+    proof_doc_data: tinyPng,
+  });
+  assert.strictEqual(ok.status, 200);
+  assert.strictEqual(ok.data.user.verify_status, 'pending_review');
+  assert.strictEqual(ok.data.user.has_proof_doc, 1);
+
+  const uid = ok.data.user.id;
+  // Unrelated receiver cannot view another NGO's uploaded certificate
+  const otherGet = await fetch(`${base}/api/users/${uid}/proof`, { headers: { cookie: '' } });
+  assert.strictEqual(otherGet.status, 401);
+
+  // Admin lists users and fetches proof document
+  const list = await admin('GET', '/api/admin/users');
+  const entry = list.data.find((u) => u.id === uid);
+  assert.strictEqual(entry.reg_number, 'TR/2025/0099');
+  assert.strictEqual(entry.has_proof_doc, 1);
+
+  // Admin requests changes with feedback
+  const reqChg = await admin('POST', `/api/admin/users/${uid}/verify`, {
+    verified: false,
+    admin_note: 'Please include seal on certificate',
+  });
+  assert.strictEqual(reqChg.status, 200);
+  assert.strictEqual(reqChg.data.verify_status, 'changes_requested');
+
+  const meAfter = await ngo('GET', '/api/me');
+  assert.strictEqual(meAfter.data.user.admin_note, 'Please include seal on certificate');
+
+  // Admin approves NGO
+  const app = await admin('POST', `/api/admin/users/${uid}/verify`, { verified: true });
+  assert.strictEqual(app.status, 200);
+  assert.strictEqual(app.data.verify_status, 'approved');
+});

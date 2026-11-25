@@ -13,7 +13,18 @@ function open(file) {
       pw TEXT NOT NULL,
       role TEXT NOT NULL CHECK(role IN ('donor','receiver','admin')),
       verified INTEGER NOT NULL DEFAULT 0,
-      created INTEGER NOT NULL
+      created INTEGER NOT NULL,
+      org_type TEXT,
+      reg_number TEXT,
+      org_address TEXT,
+      proof_url TEXT,
+      org_about TEXT,
+      proof_doc_name TEXT,
+      proof_doc_mime TEXT,
+      proof_doc_data TEXT,
+      verify_status TEXT NOT NULL DEFAULT 'unverified',
+      admin_note TEXT,
+      proof_updated_at INTEGER
     );
     CREATE TABLE IF NOT EXISTS sessions(
       token TEXT PRIMARY KEY,
@@ -51,10 +62,23 @@ function open(file) {
   `);
 
   // Safe migrations for databases created before new columns existed
-  const cols = new Set(db.prepare('PRAGMA table_info(listings)').all().map((c) => c.name));
-  if (!cols.has('dietary')) db.exec("ALTER TABLE listings ADD COLUMN dietary TEXT NOT NULL DEFAULT 'veg'");
-  if (!cols.has('notes')) db.exec('ALTER TABLE listings ADD COLUMN notes TEXT');
-  if (!cols.has('pickup_code')) db.exec('ALTER TABLE listings ADD COLUMN pickup_code TEXT');
+  const lCols = new Set(db.prepare('PRAGMA table_info(listings)').all().map((c) => c.name));
+  if (!lCols.has('dietary')) db.exec("ALTER TABLE listings ADD COLUMN dietary TEXT NOT NULL DEFAULT 'veg'");
+  if (!lCols.has('notes')) db.exec('ALTER TABLE listings ADD COLUMN notes TEXT');
+  if (!lCols.has('pickup_code')) db.exec('ALTER TABLE listings ADD COLUMN pickup_code TEXT');
+
+  const uCols = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+  if (!uCols.has('org_type')) db.exec('ALTER TABLE users ADD COLUMN org_type TEXT');
+  if (!uCols.has('reg_number')) db.exec('ALTER TABLE users ADD COLUMN reg_number TEXT');
+  if (!uCols.has('org_address')) db.exec('ALTER TABLE users ADD COLUMN org_address TEXT');
+  if (!uCols.has('proof_url')) db.exec('ALTER TABLE users ADD COLUMN proof_url TEXT');
+  if (!uCols.has('org_about')) db.exec('ALTER TABLE users ADD COLUMN org_about TEXT');
+  if (!uCols.has('proof_doc_name')) db.exec('ALTER TABLE users ADD COLUMN proof_doc_name TEXT');
+  if (!uCols.has('proof_doc_mime')) db.exec('ALTER TABLE users ADD COLUMN proof_doc_mime TEXT');
+  if (!uCols.has('proof_doc_data')) db.exec('ALTER TABLE users ADD COLUMN proof_doc_data TEXT');
+  if (!uCols.has('verify_status')) db.exec("ALTER TABLE users ADD COLUMN verify_status TEXT NOT NULL DEFAULT 'unverified'");
+  if (!uCols.has('admin_note')) db.exec('ALTER TABLE users ADD COLUMN admin_note TEXT');
+  if (!uCols.has('proof_updated_at')) db.exec('ALTER TABLE users ADD COLUMN proof_updated_at INTEGER');
 
   return db;
 }

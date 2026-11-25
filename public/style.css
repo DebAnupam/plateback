@@ -1229,3 +1229,68 @@ input:focus, select:focus {
 @media (max-width: 620px) {
   .hide-sm { display: none; }
 }
+
+/* ---------- NGO Verification Proof & Admin Dossier ---------- */
+.proof-section {
+  grid-column: 1 / -1;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  animation: fadeSlideUp 0.3s var(--ease-out) both;
+}
+.proof-section h4 {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--green);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.file-drop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 13px;
+  cursor: pointer;
+}
+.file-drop:hover { border-color: var(--green); }
+.file-drop input[type="file"] { display: none; }
+
+.dossier-grid {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+.dossier-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.proof-preview-img {
+  width: 100%;
+  max-height: 62vh;
+  object-fit: contain;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+}
+
+@media (max-width: 620px) {
+  .proof-section { grid-template-columns: 1fr; }
+}

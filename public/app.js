@@ -77,6 +77,58 @@ const DIET_META = {
   packaged: { icon: '📦', label: 'Packaged' },
 };
 
+const ORG_TYPES = [
+  'Registered NGO / Trust',
+  'Charitable Society',
+  'Student Volunteer Club',
+  'Community Kitchen / Shelter',
+];
+
+function readProofFile(file, onLoaded) {
+  if (!file) return;
+  const allowed = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'];
+  if (!allowed.includes(file.type)) {
+    toast('Upload PNG, JPG, WEBP, or PDF only', 'err');
+    return;
+  }
+  if (file.size > 750 * 1024) {
+    toast('File must be under 750 KB', 'err');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => onLoaded({ name: file.name, data: String(reader.result || '') });
+  reader.readAsDataURL(file);
+}
+
+function proofFormFields(u = {}) {
+  return `
+    <label>Organisation type
+      <select name="org_type">
+        ${ORG_TYPES.map((t) => `<option ${u.org_type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+      </select>
+    </label>
+    <label>Registration / NGO Darpan / 80G ID
+      <input name="reg_number" value="${esc(u.reg_number || '')}" placeholder="e.g. TR/2021/00412 or Darpan ID">
+    </label>
+    <label class="full">Operating street address in Agartala
+      <input name="org_address" value="${esc(u.org_address || '')}" placeholder="e.g. 2nd Floor, Netaji Road, Battala">
+    </label>
+    <label class="full">Official website / social page (optional)
+      <input name="proof_url" type="url" value="${esc(u.proof_url || '')}" placeholder="https://...">
+    </label>
+    <label class="full">How & where do you distribute meals?
+      <input name="org_about" maxlength="300" value="${esc(u.org_about || '')}" placeholder="e.g. Daily evening meals for 60+ families near GB Hospital">
+    </label>
+    <div class="full">
+      <div class="hint" style="margin-bottom:6px">Registration certificate / Official ID card (PNG, JPG, WEBP or PDF, max 750 KB)</div>
+      <label class="file-drop" id="proof-drop">
+        <span id="proof-file-label">${u.proof_doc_name ? '📄 Current: ' + esc(u.proof_doc_name) + ' (click to replace)' : '📎 Choose certificate or ID file…'}</span>
+        <span class="btn ghost sm">Browse</span>
+        <input type="file" id="proof-file" accept="image/png,image/jpeg,image/webp,application/pdf">
+      </label>
+    </div>`;
+}
+
 const FOOD_PRESETS = [
   { label: '🍛 Rice, dal & veg', text: 'Rice, dal and mixed vegetables', servings: 35, dietary: 'veg' },
   { label: '🫓 Chapati & curry', text: 'Chapati and chicken curry', servings: 25, dietary: 'nonveg' },
@@ -447,6 +499,54 @@ function openRateModal(listing) {
   };
 }
 
+function openProofModal(u) {
+  const isPdf = u.proof_doc_mime === 'application/pdf';
+  const url = `/api/users/${Number(u.id)}/proof`;
+  $('#modal-root').innerHTML = `
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-card" role="dialog" aria-modal="true" style="width:min(640px,100%)">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <h3 style="margin:0">📄 Verification Document</h3>
+          <button type="button" class="btn ghost sm" id="p-close">Close</button>
+        </div>
+        <div class="meta" style="margin-bottom:12px"><strong>${esc(u.name)}</strong> · ${esc(u.proof_doc_name || 'Document')}</div>
+        ${isPdf
+          ? `<div class="empty"><span class="empty-emoji">📑</span><p>PDF document ready to inspect.</p><a class="btn" href="${url}" target="_blank" rel="noopener noreferrer">Open PDF in new tab</a></div>`
+          : `<img class="proof-preview-img" src="${url}" alt="NGO verification document">`}
+        <div class="modal-actions" style="margin-top:14px">
+          <a class="btn ghost sm" href="${url}" target="_blank" rel="noopener noreferrer">Open original ↗</a>
+        </div>
+      </div>
+    </div>`;
+  $('#p-close').onclick = closeModal;
+  $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
+}
+
+function openRequestChangesModal(u) {
+  $('#modal-root').innerHTML = `
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <h3>Request NGO verification changes</h3>
+        <div class="meta">Tell <strong>${esc(u.name)}</strong> what proof is missing or needs fixing.</div>
+        <label style="margin-top:12px">Admin note
+          <input id="req-note" maxlength="240" value="${esc(u.admin_note || '')}" placeholder="e.g. Please upload a clearer Society/Darpan certificate">
+        </label>
+        <div class="modal-actions" style="margin-top:16px">
+          <button class="btn ghost" type="button" id="rc-cancel">Cancel</button>
+          <button class="btn danger" type="button" id="rc-send">Send feedback</button>
+        </div>
+      </div>
+    </div>`;
+  $('#rc-cancel').onclick = closeModal;
+  $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
+  $('#rc-send').onclick = () => {
+    const note = $('#req-note').value.trim();
+    if (note.length < 2) return toast('Enter a short reason for the NGO', 'err');
+    closeModal();
+    guard(() => api(`/admin/users/${u.id}/verify`, 'POST', { verified: false, admin_note: note }), 'Feedback sent to NGO');
+  };
+}
+
 async function openImpactModal() {
   $('#modal-root').innerHTML = `
     <div class="modal-backdrop" id="modal-backdrop">
@@ -558,12 +658,16 @@ function authView() {
           ${reg ? `
             <label class="full">Name or organisation<input name="name" required minlength="2" placeholder="e.g. Netaji Hostel Mess"></label>
             <label>I am a
-              <select name="role">
+              <select name="role" id="reg-role">
                 <option value="donor">Donor (I have surplus food)</option>
                 <option value="receiver">Receiver (NGO or volunteer)</option>
               </select>
             </label>
             <label>Phone<input name="phone" required inputmode="tel" minlength="10" placeholder="10-digit number"></label>
+            <div class="proof-section" id="reg-ngo-proof" hidden>
+              <h4>🛡️ NGO Verification Proof (helps Admin approve faster)</h4>
+              ${proofFormFields({})}
+            </div>
           ` : ''}
           <label class="full">Email<input name="email" type="email" required placeholder="you@example.com"></label>
           <label class="full">Password
@@ -612,13 +716,32 @@ function authView() {
     };
   });
 
+  let regProofDoc = null;
+  const regRole = $('#reg-role');
+  const regProofBox = $('#reg-ngo-proof');
+  if (regRole && regProofBox) {
+    const syncRoleBox = () => { regProofBox.hidden = regRole.value !== 'receiver'; };
+    regRole.onchange = syncRoleBox;
+    syncRoleBox();
+    const pf = $('#proof-file');
+    if (pf) pf.onchange = () => readProofFile(pf.files[0], (doc) => {
+      regProofDoc = doc;
+      $('#proof-file-label').textContent = '✅ Attached: ' + doc.name;
+    });
+  }
+
   $('#auth').onsubmit = async (e) => {
     e.preventDefault();
     const btn = $('[type=submit]', e.target);
     btn.disabled = true;
     $('#err').textContent = '';
     try {
-      me = (await api(reg ? '/register' : '/login', 'POST', Object.fromEntries(new FormData(e.target)))).user;
+      const payload = Object.fromEntries(new FormData(e.target));
+      if (reg && payload.role === 'receiver' && regProofDoc) {
+        payload.proof_doc_name = regProofDoc.name;
+        payload.proof_doc_data = regProofDoc.data;
+      }
+      me = (await api(reg ? '/register' : '/login', 'POST', payload)).user;
       toast(`Welcome${me.name ? ', ' + me.name : ''}!`);
       await render();
     } catch (er) {
@@ -849,15 +972,34 @@ async function receiverView() {
     .sort((a, b) => sortBy === 'servings' ? b.servings - a.servings : a.expires - b.expires);
 
   const urgentOne = list.find((l) => leftInfo(l.expires, l.created).mins <= 45);
+  const vStatus = me.verify_status || (me.verified ? 'approved' : 'unverified');
 
   $('#app').innerHTML = `
     ${me.verified ? '' : `
-      <div class="banner warn">
-        <span class="banner-icon">🛡️</span>
-        <div>
-          <strong>Waiting for admin verification</strong>
-          <p>You can browse live surplus listings on the map, but claiming and exact pickup addresses unlock as soon as an admin approves your NGO.</p>
+      <div class="banner ${vStatus === 'changes_requested' ? 'urgent' : 'warn'}" style="flex-direction:column;align-items:stretch">
+        <div style="display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap">
+          <div style="display:flex;gap:12px;align-items:flex-start">
+            <span class="banner-icon">${vStatus === 'changes_requested' ? '⚠️' : '🛡️'}</span>
+            <div>
+              <strong>${vStatus === 'changes_requested' ? 'Admin requested changes to your NGO proof' : vStatus === 'pending_review' ? 'Verification proof submitted — under admin review' : 'Verify your NGO to unlock claiming'}</strong>
+              <p>${vStatus === 'changes_requested' && me.admin_note ? 'Admin feedback: “' + esc(me.admin_note) + '”' : 'Submit your Registration / Darpan ID, address, and certificate so an admin can confirm your organisation is genuine.'}</p>
+            </div>
+          </div>
+          <button type="button" class="btn sm" id="toggle-proof-form">${me.reg_number ? '✏️ Update proof' : '📄 Submit NGO proof'}</button>
         </div>
+        ${me.reg_number ? `
+          <div class="dossier-grid">
+            <div class="dossier-row"><strong>${esc(me.org_type || 'Organisation')}</strong> · ID: <code>${esc(me.reg_number)}</code> ${me.has_proof_doc ? `<button type="button" class="chip" id="my-proof-view">📄 ${esc(me.proof_doc_name || 'View certificate')}</button>` : ''}</div>
+            <div class="meta">📍 ${esc(me.org_address || '')}${me.org_about ? ' · ' + esc(me.org_about) : ''}</div>
+          </div>` : ''}
+        <form class="proof-section" id="ngo-proof-form" hidden style="margin-top:8px">
+          <h4>🛡️ Submit NGO Verification Dossier</h4>
+          ${proofFormFields(me)}
+          <div class="full" style="display:flex;justify-content:flex-end;gap:8px">
+            <button type="button" class="btn ghost sm" id="cancel-proof-form">Cancel</button>
+            <button type="submit" class="btn sm">Submit for admin review</button>
+          </div>
+        </form>
       </div>`}
 
     ${urgentOne ? `
@@ -1032,6 +1174,33 @@ async function receiverView() {
     };
   });
 
+  const pfToggle = $('#toggle-proof-form');
+  const pfForm = $('#ngo-proof-form');
+  if (pfToggle && pfForm) {
+    let uploadedDoc = null;
+    pfToggle.onclick = () => { pfForm.hidden = !pfForm.hidden; };
+    const pfCancel = $('#cancel-proof-form');
+    if (pfCancel) pfCancel.onclick = () => { pfForm.hidden = true; };
+    const pfInput = $('#proof-file', pfForm);
+    if (pfInput) pfInput.onchange = () => readProofFile(pfInput.files[0], (doc) => {
+      uploadedDoc = doc;
+      $('#proof-file-label', pfForm).textContent = '✅ Attached: ' + doc.name;
+    });
+    pfForm.onsubmit = (e) => {
+      e.preventDefault();
+      const body = Object.fromEntries(new FormData(pfForm));
+      if (uploadedDoc) {
+        body.proof_doc_name = uploadedDoc.name;
+        body.proof_doc_data = uploadedDoc.data;
+      }
+      guard(async () => {
+        me = (await api('/receiver/verification', 'POST', body)).user;
+      }, 'Verification proof submitted for admin review!');
+    };
+  }
+  const myProofBtn = $('#my-proof-view');
+  if (myProofBtn) myProofBtn.onclick = () => openProofModal(me);
+
   bindPinCopy();
 }
 
@@ -1085,16 +1254,38 @@ async function adminView() {
     </div>
 
     <div class="card-list">
-      ${fUsers.length ? fUsers.map((u, i) => `
+      ${fUsers.length ? fUsers.map((u, i) => {
+        const st = u.verified ? 'approved' : (u.verify_status || 'unverified');
+        const stLabel = st === 'approved' ? 'Verified NGO' : st === 'pending_review' ? 'Proof submitted' : st === 'changes_requested' ? 'Changes requested' : 'No proof yet';
+        const hasProof = Boolean(u.reg_number || u.has_proof_doc || u.org_address);
+        return `
         <div class="card" style="--i:${i}">
           <div class="card-main">
-            <h3><span>${esc(u.name)}</span><span class="role-tag ${u.verified ? '' : 'pending'}">${u.verified ? 'Verified' : 'Pending review'}</span></h3>
+            <h3><span>${esc(u.name)}</span><span class="role-tag ${u.verified ? '' : 'pending'}">${stLabel}</span></h3>
             <div class="meta">✉️ ${esc(u.email)} · 📞 ${esc(u.phone)}</div>
+            ${hasProof ? `
+              <div class="dossier-grid">
+                <div class="dossier-row">
+                  <span>🏛️ <strong>${esc(u.org_type || 'Organisation')}</strong></span>
+                  ${u.reg_number ? `<span>· Reg ID: <code>${esc(u.reg_number)}</code></span>` : ''}
+                  ${u.reg_number ? `<a class="chip" href="https://ngodarpan.gov.in/index.php/search/" target="_blank" rel="noopener noreferrer">🔍 Check Darpan</a>` : ''}
+                </div>
+                ${u.org_address ? `<div class="meta">📍 ${esc(u.org_address)}</div>` : ''}
+                ${u.org_about ? `<div class="meta">📝 ${esc(u.org_about)}</div>` : ''}
+                <div class="dossier-row">
+                  ${u.has_proof_doc ? `<button type="button" class="chip" data-view-proof="${u.id}">📄 View certificate (${esc(u.proof_doc_name || 'file')})</button>` : '<span class="hint">⚠️ No certificate image/PDF uploaded</span>'}
+                  ${u.proof_url ? `<a class="chip" href="${esc(u.proof_url)}" target="_blank" rel="noopener noreferrer">🌐 Official link ↗</a>` : ''}
+                </div>
+                ${u.admin_note ? `<div class="note-line">Admin note: ${esc(u.admin_note)}</div>` : ''}
+              </div>
+            ` : '<div class="note-line">⚠️ This signup has not submitted registration proof yet. Ask them to upload their NGO certificate before approving.</div>'}
           </div>
           <div class="card-actions">
+            ${!u.verified ? `<button class="btn ghost sm" data-req-changes="${u.id}">Request changes</button>` : ''}
             <button class="btn ${u.verified ? 'ghost' : ''}" data-ver="${u.id}" data-to="${u.verified ? 0 : 1}">${u.verified ? 'Revoke' : 'Approve NGO'}</button>
           </div>
-        </div>`).join('') : '<div class="empty"><span class="empty-emoji">🔍</span>No matching receivers.</div>'}
+        </div>`;
+      }).join('') : '<div class="empty"><span class="empty-emoji">🔍</span>No matching receivers.</div>'}
     </div>
 
     <h2>📋 All listings (${fListings.length})</h2>
@@ -1129,6 +1320,18 @@ async function adminView() {
       () => api(`/admin/users/${b.dataset.ver}/verify`, 'POST', { verified: b.dataset.to === '1' }),
       b.dataset.to === '1' ? 'NGO approved!' : 'Verification revoked'
     );
+  });
+  $$('[data-view-proof]').forEach((b) => {
+    b.onclick = () => {
+      const u = users.find((x) => x.id === Number(b.dataset.viewProof));
+      if (u) openProofModal(u);
+    };
+  });
+  $$('[data-req-changes]').forEach((b) => {
+    b.onclick = () => {
+      const u = users.find((x) => x.id === Number(b.dataset.reqChanges));
+      if (u) openRequestChangesModal(u);
+    };
   });
 
   $$('[data-del]').forEach((b) => {
