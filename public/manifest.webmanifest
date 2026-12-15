@@ -1,0 +1,17 @@
+{
+  "name": "Plateback – Agartala Food Rescue",
+  "short_name": "Plateback",
+  "description": "Share surplus food with verified NGOs and volunteers before it goes to waste.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f3ea",
+  "theme_color": "#175c3c",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

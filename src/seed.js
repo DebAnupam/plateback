@@ -24,10 +24,10 @@ if (!has('mess@demo.local')) {
     org_about: 'Student volunteers collecting surplus hostel and event food for nearby shelter homes.',
     verify_status: 'pending_review', proof_updated_at: Date.now(),
   });
-  const add = db.prepare('INSERT INTO listings(donor_id,food,servings,area,address,lat,lng,expires,created,dietary,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?)');
+  const add = db.prepare('INSERT INTO listings(donor_id,food,servings,total_servings,area,address,lat,lng,expires,created,dietary,notes,allergens,cooked_at,safety_confirmed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)');
   const n = Date.now();
-  add.run(donor, 'Dal, rice and mixed veg', 40, 'Battala', 'Mess hall, behind main gate', 23.8483, 91.2792, n + 3 * 3600000, n, 'veg', 'Bring clean containers; ask for hostel warden');
-  add.run(donor, 'Chapati and chicken curry', 25, 'Palace Compound', 'Kitchen back door', 23.8372, 91.2823, n + 5400000, n, 'nonveg', 'Packed hot in foil trays');
+  add.run(donor, 'Dal, rice and mixed veg', 40, 40, 'Battala', 'Mess hall, behind main gate', 23.8483, 91.2792, n + 3 * 3600000, n, 'veg', 'Bring clean containers; ask for hostel warden', null, 'Today 8:00 PM');
+  add.run(donor, 'Chapati and chicken curry', 25, 25, 'Palace Compound', 'Kitchen back door', 23.8372, 91.2823, n + 5400000, n, 'nonveg', 'Packed hot in foil trays', 'gluten', 'Today 8:30 PM');
 } else {
   db.prepare(`UPDATE users SET org_type=?, reg_number=?, org_address=?, proof_url=?, org_about=?, verify_status='approved', proof_updated_at=?
     WHERE email='asha@demo.local' AND reg_number IS NULL`)

@@ -8,6 +8,7 @@ let mode = 'login';
 let map = null;
 let toastTimer = null;
 let sse = null;
+let deferredPrompt = null;
 
 // Persistent UI filter & preference state
 let areaFilter = 'All';
@@ -22,6 +23,7 @@ let unreadCount = 0;
 
 const T = {
   en: {
+    installBtn: 'Install',
     impactBtn: 'Impact',
     mealsSaved: 'meals saved',
     availableNow: 'available now',
@@ -39,8 +41,44 @@ const T = {
     pickupsTitle: '🚚 Your active pickups',
     rescuesTitle: '🏆 Completed rescues',
     logout: 'Log out',
+    claim: 'Claim',
+    cancel: 'Cancel',
+    release: 'Release',
+    markPicked: 'Mark picked up',
+    directions: '🧭 Directions',
+    assignRider: '🚴 Assign rider',
+    pickupPass: '🎫 Pass',
+    rateDonor: '⭐ Rate donor',
+    all: 'All',
+    active: 'Active',
+    history: 'History',
+    expSoon: '⏱️ Expiring soonest',
+    mostServ: '🍱 Most servings',
+    allFood: 'All food',
+    status_available: 'Available',
+    status_claimed: 'Claimed',
+    status_picked: 'Picked up',
+    status_expired: 'Expired',
+    status_cancelled: 'Cancelled',
+    diet_veg: 'Pure Veg',
+    diet_nonveg: 'Non-Veg',
+    diet_jain: 'Jain',
+    diet_packaged: 'Packaged',
+    lblFood: 'What food is it?',
+    lblServings: 'Servings',
+    lblHours: 'Safe for (hours)',
+    lblArea: 'Area',
+    lblSpot: 'Pickup spot',
+    lblNotes: 'Pickup notes / container info (optional)',
+    lblCooked: 'Prepared at (optional)',
+    lblSafety: 'I confirm this food was hygienically prepared/stored and is safe to eat.',
+    shareBtn: 'Share surplus listing',
+    emptyDonor: 'Nothing in this view yet. Share surplus food using the form!',
+    emptyReceiver: 'No surplus listings match your filters right now.',
+    emptyPickups: 'No pending pickups. Claim a listing above to coordinate collection.',
   },
   bn: {
+    installBtn: 'ইনস্টল',
     impactBtn: 'প্রভাব',
     mealsSaved: 'খাবার বাঁচানো হয়েছে',
     availableNow: 'এখন উপলব্ধ',
@@ -58,23 +96,58 @@ const T = {
     pickupsTitle: '🚚 আপনার সক্রিয় পিকআপ',
     rescuesTitle: '🏆 সম্পন্ন উদ্ধার',
     logout: 'লগ আউট',
+    claim: 'দাবি করুন',
+    cancel: 'বাতিল',
+    release: 'ছেড়ে দিন',
+    markPicked: 'সংগ্রহ সম্পন্ন',
+    directions: '🧭 দিকনির্দেশ',
+    assignRider: '🚴 রাইডার যোগ',
+    pickupPass: '🎫 পাস',
+    rateDonor: '⭐ রেটিং দিন',
+    all: 'সব',
+    active: 'সক্রিয়',
+    history: 'ইতিহাস',
+    expSoon: '⏱️ শীঘ্রই মেয়াদ শেষ',
+    mostServ: '🍱 সর্বাধিক পরিবেশন',
+    allFood: 'সব খাবার',
+    status_available: 'উপলব্ধ',
+    status_claimed: 'দাবি করা হয়েছে',
+    status_picked: 'সংগৃহীত',
+    status_expired: 'মেয়াদোত্তীর্ণ',
+    status_cancelled: 'বাতিল',
+    diet_veg: 'নিরামিষ',
+    diet_nonveg: 'আমিষ',
+    diet_jain: 'জৈন',
+    diet_packaged: 'প্যাকেটজাত',
+    lblFood: 'কী খাবার রয়েছে?',
+    lblServings: 'পরিবেশন সংখ্যা',
+    lblHours: 'নিরাপদ সময় (ঘণ্টা)',
+    lblArea: 'এলাকা',
+    lblSpot: 'সংগ্রহের স্থান',
+    lblNotes: 'সংগ্রহের নির্দেশাবলী (ঐচ্ছিক)',
+    lblCooked: 'রান্নার সময় (ঐচ্ছিক)',
+    lblSafety: 'আমি নিশ্চিত করছি যে এই খাবারটি স্বাস্থ্যসম্মতভাবে তৈরি/সংরক্ষিত এবং খাওয়ার যোগ্য।',
+    shareBtn: 'অতিরিক্ত খাবার শেয়ার করুন',
+    emptyDonor: 'এখানে এখনো কোনো তালিকা নেই। ফর্ম ব্যবহার করে খাবার শেয়ার করুন!',
+    emptyReceiver: 'আপনার ফিল্টার অনুযায়ী কোনো খাবার এখন উপলব্ধ নেই।',
+    emptyPickups: 'কোনো বাকি পিকআপ নেই। সংগ্রহ করতে উপরের তালিকা থেকে দাবি করুন।',
   },
 };
 const tr = (k) => (T[lang] && T[lang][k]) || T.en[k] || k;
 
-const LABEL = {
-  available: 'Available',
-  claimed: 'Claimed',
-  picked: 'Picked up',
-  expired: 'Expired',
-  cancelled: 'Cancelled',
+const DIET_META = {
+  veg: { icon: '🥬', key: 'diet_veg' },
+  nonveg: { icon: '🍗', key: 'diet_nonveg' },
+  jain: { icon: '🪷', key: 'diet_jain' },
+  packaged: { icon: '📦', key: 'diet_packaged' },
 };
 
-const DIET_META = {
-  veg: { icon: '🥬', label: 'Pure Veg' },
-  nonveg: { icon: '🍗', label: 'Non-Veg' },
-  jain: { icon: '🪷', label: 'Jain' },
-  packaged: { icon: '📦', label: 'Packaged' },
+const ALLERGEN_META = {
+  dairy: '🥛 Dairy',
+  nuts: '🥜 Nuts',
+  gluten: '🌾 Gluten',
+  egg: '🥚 Egg',
+  soy: '🫘 Soy',
 };
 
 const ORG_TYPES = [
@@ -84,55 +157,10 @@ const ORG_TYPES = [
   'Community Kitchen / Shelter',
 ];
 
-function readProofFile(file, onLoaded) {
-  if (!file) return;
-  const allowed = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'];
-  if (!allowed.includes(file.type)) {
-    toast('Upload PNG, JPG, WEBP, or PDF only', 'err');
-    return;
-  }
-  if (file.size > 750 * 1024) {
-    toast('File must be under 750 KB', 'err');
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = () => onLoaded({ name: file.name, data: String(reader.result || '') });
-  reader.readAsDataURL(file);
-}
-
-function proofFormFields(u = {}) {
-  return `
-    <label>Organisation type
-      <select name="org_type">
-        ${ORG_TYPES.map((t) => `<option ${u.org_type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
-      </select>
-    </label>
-    <label>Registration / NGO Darpan / 80G ID
-      <input name="reg_number" value="${esc(u.reg_number || '')}" placeholder="e.g. TR/2021/00412 or Darpan ID">
-    </label>
-    <label class="full">Operating street address in Agartala
-      <input name="org_address" value="${esc(u.org_address || '')}" placeholder="e.g. 2nd Floor, Netaji Road, Battala">
-    </label>
-    <label class="full">Official website / social page (optional)
-      <input name="proof_url" type="url" value="${esc(u.proof_url || '')}" placeholder="https://...">
-    </label>
-    <label class="full">How & where do you distribute meals?
-      <input name="org_about" maxlength="300" value="${esc(u.org_about || '')}" placeholder="e.g. Daily evening meals for 60+ families near GB Hospital">
-    </label>
-    <div class="full">
-      <div class="hint" style="margin-bottom:6px">Registration certificate / Official ID card (PNG, JPG, WEBP or PDF, max 750 KB)</div>
-      <label class="file-drop" id="proof-drop">
-        <span id="proof-file-label">${u.proof_doc_name ? '📄 Current: ' + esc(u.proof_doc_name) + ' (click to replace)' : '📎 Choose certificate or ID file…'}</span>
-        <span class="btn ghost sm">Browse</span>
-        <input type="file" id="proof-file" accept="image/png,image/jpeg,image/webp,application/pdf">
-      </label>
-    </div>`;
-}
-
 const FOOD_PRESETS = [
   { label: '🍛 Rice, dal & veg', text: 'Rice, dal and mixed vegetables', servings: 35, dietary: 'veg' },
   { label: '🫓 Chapati & curry', text: 'Chapati and chicken curry', servings: 25, dietary: 'nonveg' },
-  { label: '🍱 Event buffet', text: 'Event buffet surplus meals', servings: 60, dietary: 'veg' },
+  { label: '🍱 Event buffet', text: 'Event buffet surplus meals', servings: 120, dietary: 'veg' },
   { label: '🥐 Snacks & bread', text: 'Fresh snacks and packaged bread', servings: 20, dietary: 'packaged' },
 ];
 
@@ -145,6 +173,28 @@ async function api(path, method = 'GET', body) {
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || 'Something went wrong');
   return d;
+}
+
+/* ---------- PWA & Install ---------- */
+function initPWA() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+  const btn = $('#install-btn');
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    if (btn) btn.hidden = false;
+  });
+  if (btn) {
+    btn.onclick = async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice.catch(() => {});
+      deferredPrompt = null;
+      btn.hidden = true;
+    };
+  }
 }
 
 /* ---------- Theme & Language ---------- */
@@ -180,6 +230,72 @@ function initLanguage() {
   };
 }
 
+/* ---------- File Compression & Proof Reader ---------- */
+function compressFoodImage(file, onLoaded) {
+  if (!file) return;
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    return toast('Choose a PNG, JPG, or WEBP image', 'err');
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const maxW = 880;
+      const scale = img.width > maxW ? maxW / img.width : 1;
+      const w = Math.round(img.width * scale);
+      const h = Math.round(img.height * scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+      if (dataUrl.length > 580000) return toast('Compressed image still too large; try a smaller photo', 'err');
+      onLoaded({ name: file.name, data: dataUrl });
+    };
+    img.src = String(reader.result || '');
+  };
+  reader.readAsDataURL(file);
+}
+
+function readProofFile(file, onLoaded) {
+  if (!file) return;
+  const allowed = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'];
+  if (!allowed.includes(file.type)) return toast('Upload PNG, JPG, WEBP, or PDF only', 'err');
+  if (file.size > 750 * 1024) return toast('File must be under 750 KB', 'err');
+  const reader = new FileReader();
+  reader.onload = () => onLoaded({ name: file.name, data: String(reader.result || '') });
+  reader.readAsDataURL(file);
+}
+
+function proofFormFields(u = {}) {
+  return `
+    <label>Organisation type
+      <select name="org_type">
+        ${ORG_TYPES.map((t) => `<option ${u.org_type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+      </select>
+    </label>
+    <label>Registration / NGO Darpan / 80G ID
+      <input name="reg_number" value="${esc(u.reg_number || '')}" placeholder="e.g. TR/2021/00412 or Darpan ID">
+    </label>
+    <label class="full">Operating street address in Agartala
+      <input name="org_address" value="${esc(u.org_address || '')}" placeholder="e.g. 2nd Floor, Netaji Road, Battala">
+    </label>
+    <label class="full">Official website / social page (optional)
+      <input name="proof_url" type="url" value="${esc(u.proof_url || '')}" placeholder="https://...">
+    </label>
+    <label class="full">How & where do you distribute meals?
+      <input name="org_about" maxlength="300" value="${esc(u.org_about || '')}" placeholder="e.g. Daily evening meals for 60+ families near GB Hospital">
+    </label>
+    <div class="full">
+      <div class="hint" style="margin-bottom:6px">Registration certificate / Official ID card (PNG, JPG, WEBP or PDF, max 750 KB)</div>
+      <label class="file-drop" id="proof-drop">
+        <span id="proof-file-label">${u.proof_doc_name ? '📄 Current: ' + esc(u.proof_doc_name) + ' (click to replace)' : '📎 Choose certificate or ID file…'}</span>
+        <span class="btn ghost sm">Browse</span>
+        <input type="file" id="proof-file" accept="image/png,image/jpeg,image/webp,application/pdf">
+      </label>
+    </div>`;
+}
+
 /* ---------- Sound Chime & Notifications ---------- */
 function playChime() {
   if (!soundOn || typeof AudioContext === 'undefined') return;
@@ -208,11 +324,13 @@ function renderNotifPopover() {
     badge.textContent = unreadCount > 9 ? '9+' : String(unreadCount);
   }
   if (!pop || pop.hidden) return;
+  const browserPerm = typeof Notification !== 'undefined' ? Notification.permission : 'denied';
   pop.innerHTML = `
     <div class="notif-head">
       <span>🔔 Live Alerts</span>
       <div class="chip-row">
-        <button type="button" class="chip" id="sound-toggle">${soundOn ? '🔊 Sound On' : '🔇 Muted'}</button>
+        <button type="button" class="chip" id="sound-toggle">${soundOn ? '🔊 Sound' : '🔇 Muted'}</button>
+        ${browserPerm === 'default' ? '<button type="button" class="chip" id="push-enable">📲 Browser Alerts</button>' : ''}
         ${notifications.length ? '<button type="button" class="chip" id="notif-clear">Clear</button>' : ''}
       </div>
     </div>
@@ -230,17 +348,27 @@ function renderNotifPopover() {
     localStorage.setItem('plateback-sound', soundOn ? 'on' : 'off');
     renderNotifPopover();
   };
+  const pe = $('#push-enable', pop);
+  if (pe) pe.onclick = async () => {
+    await Notification.requestPermission().catch(() => {});
+    renderNotifPopover();
+  };
   const cl = $('#notif-clear', pop);
   if (cl) cl.onclick = () => { notifications = []; unreadCount = 0; renderNotifPopover(); };
 }
 
-function pushNotification(text) {
+function pushNotification(text, area = null) {
   const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   notifications.unshift({ text, time });
   if (notifications.length > 20) notifications.pop();
   unreadCount++;
   renderNotifPopover();
   playChime();
+
+  const matchesArea = !me || !me.alert_areas || me.alert_areas === 'ALL' || !area || me.alert_areas.split(',').includes(area);
+  if (matchesArea && typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.hidden) {
+    try { new Notification('Plateback Agartala', { body: text, icon: '/icon.svg' }); } catch {}
+  }
 }
 
 function initNotifications() {
@@ -253,13 +381,11 @@ function initNotifications() {
     renderNotifPopover();
   };
   document.addEventListener('click', (e) => {
-    if (!pop.hidden && !pop.contains(e.target) && e.target !== btn) {
-      pop.hidden = true;
-    }
+    if (!pop.hidden && !pop.contains(e.target) && e.target !== btn) pop.hidden = true;
   });
 }
 
-/* ---------- Spring Toast ---------- */
+/* ---------- Spring Toast & Counters & Confetti ---------- */
 function toast(msg, kind = 'ok') {
   const t = $('#toast');
   clearTimeout(toastTimer);
@@ -269,7 +395,6 @@ function toast(msg, kind = 'ok') {
   toastTimer = setTimeout(() => { t.className = ''; }, 2800);
 }
 
-/* ---------- Animated Number Counter ---------- */
 function animateCount(el, to) {
   if (!el) return;
   const from = Number(el.dataset.val || 0);
@@ -287,7 +412,6 @@ function animateCount(el, to) {
   requestAnimationFrame(step);
 }
 
-/* ---------- Celebration Confetti ---------- */
 function burstConfetti() {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const canvas = $('#confetti-canvas');
@@ -333,10 +457,10 @@ function burstConfetti() {
   requestAnimationFrame(tick);
 }
 
-/* ---------- Time, Dietary & Rating Helpers ---------- */
+/* ---------- Time, Badges & Helpers ---------- */
 function leftInfo(expires, created) {
   const diffMin = Math.round((expires - Date.now()) / 60000);
-  if (diffMin <= 0) return { text: 'Expired', pct: 0, state: 'urgent', mins: 0 };
+  if (diffMin <= 0) return { text: tr('status_expired'), pct: 0, state: 'urgent', mins: 0 };
   const totalMs = Math.max(3600000, expires - (created || expires - 3 * 3600000));
   const pct = Math.max(6, Math.min(100, Math.round(((expires - Date.now()) / totalMs) * 100)));
   const text = diffMin >= 60 ? `${Math.floor(diffMin / 60)}h ${diffMin % 60}m left` : `${diffMin} min left`;
@@ -371,26 +495,18 @@ function refreshCountdowns() {
   });
 }
 
-const pill = (s) => `<span class="pill ${esc(s)}">${esc(LABEL[s] || s)}</span>`;
+const pill = (s) => `<span class="pill ${esc(s)}">${esc(tr('status_' + s) || s)}</span>`;
 const dietBadge = (d) => {
   const m = DIET_META[d] || DIET_META.veg;
-  return `<span class="diet-tag ${esc(d || 'veg')}">${m.icon} ${esc(m.label)}</span>`;
+  return `<span class="diet-tag ${esc(d || 'veg')}">${m.icon} ${esc(tr(m.key))}</span>`;
 };
+const allergensHTML = (list) => (list && list.length)
+  ? `<div class="chip-row" style="margin-top:6px">${list.map((a) => `<span class="allergen-tag">${esc(ALLERGEN_META[a] || a)}</span>`).join('')}</div>`
+  : '';
 const donorRatingHTML = (l) => l.donor_rating ? `<span class="rating-pill" title="Donor rating">⭐ ${Number(l.donor_rating).toFixed(1)} (${Number(l.donor_rating_count)})</span>` : '';
 
-function handoverHTML(l, peerRole) {
-  if (l.status !== 'claimed' || !l.pickup_code) return '';
-  const phone = peerRole === 'donor' ? l.receiver_phone : l.donor_phone;
-  const peerLabel = peerRole === 'donor' ? 'Receiver' : 'Donor';
-  const cleanPhone = phone ? String(phone).replace(/[^+\d]/g, '') : '';
-  return `
-    <div class="handover-box">
-      <div>
-        <span class="hint">Handover PIN:</span>
-        <button type="button" class="pin-code" data-copy-pin="${esc(l.pickup_code)}" title="Click to copy PIN">🔐 ${esc(l.pickup_code)}</button>
-      </div>
-      ${cleanPhone ? `<a class="btn ghost sm" href="tel:${esc(cleanPhone)}">📞 Call ${peerLabel}</a>` : ''}
-    </div>`;
+function waShareUrl(text) {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
 function skeletons(n = 3) {
@@ -426,38 +542,172 @@ function dropIcon() {
   });
 }
 
-/* ---------- Modals: Claim, Rate, Leaderboard ---------- */
+/* ---------- Modals ---------- */
 function closeModal() { $('#modal-root').innerHTML = ''; }
+
+function openPhotoModal(src, title) {
+  $('#modal-root').innerHTML = `
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-card" role="dialog" aria-modal="true" style="width:min(620px,100%)">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <h3 style="margin:0">📸 ${esc(title)}</h3>
+          <button type="button" class="btn ghost sm" id="ph-close">Close</button>
+        </div>
+        <img class="proof-preview-img" src="${src}" alt="Food photo">
+      </div>
+    </div>`;
+  $('#ph-close').onclick = closeModal;
+  $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
+}
 
 function openConfirmClaim(listing, onConfirm) {
   const info = leftInfo(listing.expires, listing.created);
+  const maxS = Number(listing.servings);
   $('#modal-root').innerHTML = `
     <div class="modal-backdrop" id="modal-backdrop">
-      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" style="max-height:90vh;overflow-y:auto">
         <h3 id="modal-title">Claim this surplus meal?</h3>
-        <div class="meta">Only one organisation can claim a listing. A 4-digit Handover PIN will be generated for safe pickup.</div>
+        <div class="meta">Need only part of the batch? Adjust servings below so other NGOs can rescue the rest.</div>
         <div class="modal-details">
           <div><strong>Food:</strong> ${esc(listing.food)} ${dietBadge(listing.dietary)}</div>
-          <div><strong>Servings:</strong> ${Number(listing.servings)} meals</div>
-          <div><strong>Donor:</strong> ${esc(listing.donor)} ${donorRatingHTML(listing)}</div>
+          <div><strong>Available:</strong> ${maxS} servings · <strong>Donor:</strong> ${esc(listing.donor)} ${donorRatingHTML(listing)}</div>
           <div><strong>Location:</strong> ${esc(listing.area)}${listing.address ? ', ' + esc(listing.address) : ''}</div>
+          ${listing.cooked_at ? `<div><strong>Prepared:</strong> ${esc(listing.cooked_at)}</div>` : ''}
           ${listing.notes ? `<div><strong>Note:</strong> ${esc(listing.notes)}</div>` : ''}
+          ${allergensHTML(listing.allergens)}
           <div><strong>Window:</strong> <span class="${info.state === 'urgent' ? 'time-txt urgent' : ''}">${info.text}</span></div>
         </div>
-        <div class="modal-actions">
+
+        <div class="split-box">
+          <label>Servings to claim (1 – ${maxS})
+            <input id="claim-qty" type="number" min="1" max="${maxS}" value="${maxS}">
+          </label>
+          ${maxS >= 10 ? `
+            <div class="chip-row" style="margin-top:8px">
+              <button type="button" class="chip" data-split="${Math.max(1, Math.round(maxS * 0.25))}">25% (${Math.max(1, Math.round(maxS * 0.25))})</button>
+              <button type="button" class="chip" data-split="${Math.max(1, Math.round(maxS * 0.5))}">50% (${Math.max(1, Math.round(maxS * 0.5))})</button>
+              <button type="button" class="chip" data-split="${maxS}">All (${maxS})</button>
+            </div>` : ''}
+        </div>
+
+        <div class="split-box" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <label>Rider name (optional)
+            <input id="claim-vname" placeholder="Volunteer name">
+          </label>
+          <label>Rider phone (optional)
+            <input id="claim-vphone" inputmode="tel" placeholder="10-digit mobile">
+          </label>
+        </div>
+
+        <div class="modal-actions" style="margin-top:12px">
           <button class="btn ghost" type="button" id="m-cancel">Not yet</button>
           <button class="btn" type="button" id="m-ok">Confirm claim</button>
         </div>
       </div>
     </div>`;
+
+  $$('[data-split]').forEach((b) => { b.onclick = () => { $('#claim-qty').value = b.dataset.split; }; });
   $('#m-cancel').onclick = closeModal;
   $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
   $('#m-ok').onclick = async () => {
+    const qty = Number($('#claim-qty').value);
+    if (!Number.isFinite(qty) || qty < 1 || qty > maxS) return toast(`Enter servings between 1 and ${maxS}`, 'err');
+    const vName = $('#claim-vname').value.trim();
+    const vPhone = $('#claim-vphone').value.trim();
     const btn = $('#m-ok');
     btn.disabled = true;
     btn.textContent = 'Claiming…';
     closeModal();
-    await onConfirm();
+    await onConfirm({
+      servings: qty,
+      volunteer_name: vName || undefined,
+      volunteer_phone: vPhone || undefined,
+    });
+  };
+}
+
+function openPinPickupModal(claim) {
+  $('#modal-root').innerHTML = `
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <h3>🔐 Enter Donor Handover PIN</h3>
+        <div class="meta">Ask <strong>${esc(claim.donor)}</strong> for the 4-digit Handover PIN shown on their dashboard to confirm physical pickup of ${Number(claim.servings)} servings.</div>
+        <label style="margin-top:14px">4-digit PIN
+          <input id="pin-entry" class="pin-input" inputmode="numeric" maxlength="4" placeholder="••••" autofocus>
+        </label>
+        <div class="modal-actions" style="margin-top:16px">
+          <button class="btn ghost" type="button" id="pin-cancel">Cancel</button>
+          <button class="btn" type="button" id="pin-ok">Complete pickup</button>
+        </div>
+      </div>
+    </div>`;
+  $('#pin-cancel').onclick = closeModal;
+  $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
+  const submit = () => {
+    const code = $('#pin-entry').value.trim();
+    if (!/^\d{4}$/.test(code)) return toast('Enter the 4-digit PIN', 'err');
+    closeModal();
+    guard(
+      () => api(`/claims/${claim.claim_id}/pickup`, 'POST', { code }),
+      'Verified & picked up! Meals added to community impact.',
+      { celebrate: true }
+    );
+  };
+  $('#pin-ok').onclick = submit;
+  $('#pin-entry').onkeydown = (e) => { if (e.key === 'Enter') submit(); };
+}
+
+function openRiderModal(claim) {
+  $('#modal-root').innerHTML = `
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <h3>🚴 Assign Pickup Rider</h3>
+        <div class="meta">Assign a volunteer for <strong>${esc(claim.food)}</strong> (${Number(claim.servings)} servings).</div>
+        <div style="display:grid;gap:10px;margin-top:12px">
+          <label>Volunteer name<input id="rv-name" required minlength="2" value="${esc(claim.volunteer_name || '')}" placeholder="e.g. Rakesh Das"></label>
+          <label>Volunteer phone<input id="rv-phone" required inputmode="tel" minlength="10" value="${esc(claim.volunteer_phone || '')}" placeholder="10-digit number"></label>
+        </div>
+        <div class="modal-actions" style="margin-top:16px">
+          <button class="btn ghost" type="button" id="rv-cancel">Cancel</button>
+          <button class="btn" type="button" id="rv-save">Save rider</button>
+        </div>
+      </div>
+    </div>`;
+  $('#rv-cancel').onclick = closeModal;
+  $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
+  $('#rv-save').onclick = () => {
+    const volunteer_name = $('#rv-name').value.trim();
+    const volunteer_phone = $('#rv-phone').value.trim();
+    closeModal();
+    guard(() => api(`/claims/${claim.claim_id}/volunteer`, 'POST', { volunteer_name, volunteer_phone }), 'Rider assigned!');
+  };
+}
+
+function openPickupPassModal(claim) {
+  const passText = `Plateback Pickup Pass\nNGO: ${me.name}\nFood: ${claim.food} (${claim.servings} servings)\nDonor: ${claim.donor} (${claim.donor_phone || ''})\nSpot: ${claim.area}, ${claim.address}${claim.volunteer_name ? `\nRider: ${claim.volunteer_name} (${claim.volunteer_phone || ''})` : ''}\nNote: Ask donor for the 4-digit Handover PIN on arrival.`;
+  $('#modal-root').innerHTML = `
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <h3>🎫 Pickup Pass</h3>
+        <div class="modal-details">
+          <div><strong>NGO:</strong> ${esc(me.name)}</div>
+          <div><strong>Food:</strong> ${esc(claim.food)} (${Number(claim.servings)} servings)</div>
+          <div><strong>Donor:</strong> ${esc(claim.donor)} ${claim.donor_phone ? `(${esc(claim.donor_phone)})` : ''}</div>
+          <div><strong>Address:</strong> ${esc(claim.area)}, ${esc(claim.address)}</div>
+          ${claim.volunteer_name ? `<div><strong>Assigned Rider:</strong> ${esc(claim.volunteer_name)} (${esc(claim.volunteer_phone || '')})</div>` : ''}
+        </div>
+        <div class="modal-actions">
+          <a class="btn ghost sm" href="${waShareUrl(passText)}" target="_blank" rel="noopener noreferrer">📲 Send to WhatsApp</a>
+          <button class="btn sm" type="button" id="pp-copy">📋 Copy pass</button>
+          <button class="btn ghost sm" type="button" id="pp-close">Close</button>
+        </div>
+      </div>
+    </div>`;
+  $('#pp-close').onclick = closeModal;
+  $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
+  $('#pp-copy').onclick = () => {
+    navigator.clipboard?.writeText(passText).catch(() => {});
+    toast('Pickup pass copied');
   };
 }
 
@@ -544,6 +794,62 @@ function openRequestChangesModal(u) {
     if (note.length < 2) return toast('Enter a short reason for the NGO', 'err');
     closeModal();
     guard(() => api(`/admin/users/${u.id}/verify`, 'POST', { verified: false, admin_note: note }), 'Feedback sent to NGO');
+  };
+}
+
+function openProfileModal() {
+  if (!me) return;
+  const areaNames = Object.keys(areas);
+  const selectedAreas = me.alert_areas && me.alert_areas !== 'ALL' ? me.alert_areas.split(',') : [];
+  const allOn = !me.alert_areas || me.alert_areas === 'ALL';
+  $('#modal-root').innerHTML = `
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-card" role="dialog" aria-modal="true" style="max-height:90vh;overflow-y:auto">
+        <h3>⚙️ Profile & Alert Settings</h3>
+        <form id="prof-form" style="display:grid;gap:12px;margin-top:12px">
+          <label>Name<input name="name" required minlength="2" value="${esc(me.name)}"></label>
+          <label>Phone<input name="phone" required inputmode="tel" minlength="10" value="${esc(me.phone || '')}"></label>
+          ${me.role === 'receiver' ? `
+            <div>
+              <div class="hint" style="margin-bottom:6px">Preferred Alert Areas (leave all unchecked for All Agartala)</div>
+              <div class="chip-row" id="alert-area-chips">
+                ${areaNames.map((a) => `<button type="button" class="chip ${!allOn && selectedAreas.includes(a) ? 'active' : ''}" data-aa="${esc(a)}">${esc(a)}</button>`).join('')}
+              </div>
+            </div>` : ''}
+          <hr style="border:0;border-top:1px solid var(--line);width:100%">
+          <div class="hint">Change password (leave blank to keep current)</div>
+          <label>Current password<input name="current_password" type="password" autocomplete="current-password"></label>
+          <label>New password<input name="new_password" type="password" minlength="8" autocomplete="new-password"></label>
+          <div class="modal-actions">
+            <button class="btn ghost" type="button" id="pr-cancel">Cancel</button>
+            <button class="btn" type="submit">Save changes</button>
+          </div>
+        </form>
+      </div>
+    </div>`;
+
+  $$('#alert-area-chips [data-aa]').forEach((b) => {
+    b.onclick = () => b.classList.toggle('active');
+  });
+  $('#pr-cancel').onclick = closeModal;
+  $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
+  $('#prof-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const chosenAreas = $$('#alert-area-chips .chip.active').map((c) => c.dataset.aa);
+    const body = { name: f.name, phone: f.phone, alert_areas: chosenAreas.length ? chosenAreas : 'ALL' };
+    if (f.new_password) {
+      body.current_password = f.current_password;
+      body.new_password = f.new_password;
+    }
+    try {
+      me = (await api('/me', 'POST', body)).user;
+      closeModal();
+      toast('Profile updated');
+      render();
+    } catch (err) {
+      toast(err.message, 'err');
+    }
   };
 }
 
@@ -640,8 +946,8 @@ function authView() {
         <h1>${tr('heroTitle')}</h1>
         <p class="hero-lead">${tr('heroLead')}</p>
         <div class="flow-steps">
-          <div class="flow-step" style="--i:0"><span class="step-num">1</span><div><strong>Post in 30 seconds</strong><span>Add servings, dietary tag, safety window, and a pickup pin.</span></div></div>
-          <div class="flow-step" style="--i:1"><span class="step-num">2</span><div><strong>Verified NGOs claim with PIN</strong><span>Atomic claim generates a 4-digit handover PIN and shares phone contact.</span></div></div>
+          <div class="flow-step" style="--i:0"><span class="step-num">1</span><div><strong>Post with photo & safety check</strong><span>Share servings, allergens, dietary tag, and drop a pickup pin.</span></div></div>
+          <div class="flow-step" style="--i:1"><span class="step-num">2</span><div><strong>Verified NGOs split or claim</strong><span>Batch splitting, rider dispatch, and a 4-digit Handover PIN for pickup.</span></div></div>
           <div class="flow-step" style="--i:2"><span class="step-num">3</span><div><strong>Rate & track community impact</strong><span>Live freshness bars, area leaderboard, and instant alerts.</span></div></div>
         </div>
         ${areaNames.length ? `<div class="area-ribbon">${areaNames.map((a, i) => `<span class="mini-tag" style="--i:${i}">📍 ${esc(a)}</span>`).join('')}</div>` : ''}
@@ -694,9 +1000,7 @@ function authView() {
       </div>
     </section>`;
 
-  $$('[data-m]', $('#app')).forEach((b) => {
-    b.onclick = () => { mode = b.dataset.m; authView(); };
-  });
+  $$('[data-m]', $('#app')).forEach((b) => { b.onclick = () => { mode = b.dataset.m; authView(); }; });
 
   const pwBtn = $('#toggle-pw');
   if (pwBtn) {
@@ -752,18 +1056,23 @@ function authView() {
 }
 
 /* ---------- Donor View ---------- */
-function donorStepper(l) {
-  const claimed = l.status === 'claimed' || l.status === 'picked';
-  const picked = l.status === 'picked';
-  if (l.status === 'cancelled' || l.status === 'expired') return '';
-  return `
-    <div class="stepper" aria-label="Listing progress">
-      <span class="step-dot done">Posted</span>
-      <span class="step-line ${claimed ? 'done' : ''}"></span>
-      <span class="step-dot ${picked ? 'done' : claimed ? 'active' : ''}">${l.receiver ? 'Claimed by ' + esc(l.receiver) : 'Awaiting NGO'}</span>
-      <span class="step-line ${picked ? 'done' : ''}"></span>
-      <span class="step-dot ${picked ? 'done' : ''}">Picked up</span>
-    </div>`;
+function donorClaimsHTML(l) {
+  const claims = l.claims || [];
+  if (!claims.length) return '';
+  return claims.map((c) => `
+    <div class="handover-box">
+      <div>
+        <strong>${esc(c.receiver_name)}</strong> (${Number(c.servings)} servings)
+        ${c.volunteer_name ? `<div class="meta">🚴 Rider: ${esc(c.volunteer_name)} ${c.volunteer_phone ? `(${esc(c.volunteer_phone)})` : ''}</div>` : ''}
+        ${c.status === 'claimed'
+          ? `<div style="margin-top:4px"><span class="hint">Give PIN to rider:</span> <button type="button" class="pin-code" data-copy-pin="${esc(c.pickup_code)}">🔐 ${esc(c.pickup_code)}</button></div>`
+          : '<div class="meta">✅ Handover completed</div>'}
+      </div>
+      <div class="chip-row">
+        ${c.receiver_phone ? `<a class="btn ghost sm" href="tel:${esc(String(c.receiver_phone).replace(/[^+\d]/g, ''))}">📞 Call</a>` : ''}
+        ${c.status === 'claimed' ? `<button type="button" class="btn sm" data-donor-handover="${c.id}">Confirm handover</button>` : ''}
+      </div>
+    </div>`).join('');
 }
 
 async function donorView() {
@@ -787,7 +1096,7 @@ async function donorView() {
             </div>
           </div>
 
-          <label class="full">What food is it?
+          <label class="full">${tr('lblFood')}
             <input name="food" required minlength="2" placeholder="e.g. Rice, dal and vegetables">
           </label>
 
@@ -795,45 +1104,70 @@ async function donorView() {
             <div class="hint" style="margin-bottom:6px">Dietary category</div>
             <input type="hidden" name="dietary" value="veg">
             <div class="chip-row" id="diet-chips">
-              ${Object.entries(DIET_META).map(([k, v]) => `<button type="button" class="chip ${k === 'veg' ? 'active' : ''}" data-diet="${k}">${v.icon} ${v.label}</button>`).join('')}
+              ${Object.entries(DIET_META).map(([k, v]) => `<button type="button" class="chip ${k === 'veg' ? 'active' : ''}" data-diet="${k}">${v.icon} ${tr(v.key)}</button>`).join('')}
             </div>
           </div>
 
-          <label>Servings
+          <label>${tr('lblServings')}
             <input name="servings" type="number" min="1" max="1000" value="25" required>
             <div class="chip-row">
               ${[10, 25, 50, 100].map((n) => `<button type="button" class="chip" data-serv="${n}">${n}</button>`).join('')}
             </div>
           </label>
 
-          <label>Safe for (hours)
+          <label>${tr('lblHours')}
             <input name="hours" type="number" min="0.5" max="12" step="0.5" value="3" required>
             <div class="chip-row">
               ${[1, 2, 3, 6].map((h) => `<button type="button" class="chip" data-hrs="${h}">${h}h</button>`).join('')}
             </div>
           </label>
 
-          <label>Area
+          <label>${tr('lblArea')}
             <select name="area">${names.map((a) => `<option>${esc(a)}</option>`).join('')}</select>
           </label>
 
-          <label>Pickup spot
+          <label>${tr('lblSpot')}
             <input name="address" required placeholder="e.g. Kitchen back door">
           </label>
 
-          <label class="full">Pickup notes / container info (optional)
+          <label>${tr('lblCooked')}
+            <input name="cooked_at" maxlength="40" placeholder="e.g. Today 7:30 PM">
+          </label>
+
+          <label>Food photo (optional)
+            <label class="file-drop" style="padding:8px 10px">
+              <span id="food-photo-label">📷 Attach photo</span>
+              <input type="file" id="food-photo" accept="image/png,image/jpeg,image/webp">
+            </label>
+          </label>
+
+          <div class="full">
+            <div class="hint" style="margin-bottom:6px">Allergens present (if any)</div>
+            <div class="chip-row" id="allergen-chips">
+              ${Object.entries(ALLERGEN_META).map(([k, label]) => `<button type="button" class="chip" data-all="${k}">${label}</button>`).join('')}
+            </div>
+          </div>
+
+          <label class="full">${tr('lblNotes')}
             <input name="notes" maxlength="200" placeholder="e.g. Bring steel vessels; call security at Gate 2">
           </label>
+
+          <div class="full">
+            <label class="check-row">
+              <input type="checkbox" name="safety_confirmed" required checked>
+              <span>${tr('lblSafety')}</span>
+            </label>
+          </div>
 
           <div class="full">
             <div class="hint" style="margin-bottom:6px">Click the map (or drag the pin) to mark the exact pickup location.</div>
             <div class="map-shell" style="margin-bottom:0">
               <button type="button" class="btn ghost sm map-overlay-btn" id="gps-btn">📍 Use my GPS</button>
-              <div id="pick" class="map" style="height:250px"></div>
+              <div id="pick" class="map" style="height:240px"></div>
             </div>
           </div>
 
-          <button class="btn full" type="submit">Share surplus listing</button>
+          <button class="btn full" type="submit">${tr('shareBtn')}</button>
         </form>
       </div>
 
@@ -843,33 +1177,34 @@ async function donorView() {
         </div>
         <div class="tabs" style="--tab-count:3;--tab-index:${donorTab === 'all' ? 0 : donorTab === 'active' ? 1 : 2}">
           <div class="tab-indicator"></div>
-          <button type="button" class="${donorTab === 'all' ? 'active' : ''}" data-dtab="all">All</button>
-          <button type="button" class="${donorTab === 'active' ? 'active' : ''}" data-dtab="active">Active</button>
-          <button type="button" class="${donorTab === 'done' ? 'active' : ''}" data-dtab="done">History</button>
+          <button type="button" class="${donorTab === 'all' ? 'active' : ''}" data-dtab="all">${tr('all')}</button>
+          <button type="button" class="${donorTab === 'active' ? 'active' : ''}" data-dtab="active">${tr('active')}</button>
+          <button type="button" class="${donorTab === 'done' ? 'active' : ''}" data-dtab="done">${tr('history')}</button>
         </div>
 
         <div class="card-list">
           ${filtered.length ? filtered.map((l, i) => `
             <div class="card" style="--i:${i}" data-card-id="${l.id}">
+              ${l.has_photo ? `<img class="food-thumb" src="/api/listings/${l.id}/photo" alt="Food photo" data-zoom-photo="/api/listings/${l.id}/photo" data-zoom-title="${esc(l.food)}">` : ''}
               <div class="card-main">
                 <h3>
                   <span>${esc(l.food)}</span>
                   ${dietBadge(l.dietary)}
-                  <span class="servings-badge">${Number(l.servings)} servings</span>
+                  <span class="servings-badge">${Number(l.servings)}${l.total_servings && l.total_servings !== l.servings ? ' / ' + Number(l.total_servings) : ''} left</span>
                 </h3>
-                <div class="meta">📍 ${esc(l.area)} · ${esc(l.address)}</div>
+                <div class="meta">📍 ${esc(l.area)} · ${esc(l.address)}${l.cooked_at ? ' · 🍳 ' + esc(l.cooked_at) : ''}</div>
                 ${l.notes ? `<div class="note-line">📝 ${esc(l.notes)}</div>` : ''}
+                ${allergensHTML(l.allergens)}
                 ${l.status === 'available' ? freshnessHTML(l) : ''}
-                ${donorStepper(l)}
-                ${handoverHTML(l, 'donor')}
+                ${donorClaimsHTML(l)}
                 ${l.rating ? `<div class="meta" style="margin-top:6px"><span class="rating-pill">${'⭐'.repeat(l.rating.stars)}</span> ${l.rating.comment ? '“' + esc(l.rating.comment) + '”' : ''}</div>` : ''}
               </div>
               <div class="card-actions">
                 ${pill(l.status)}
-                ${l.status === 'available' ? `<button class="btn danger sm" data-cancel="${l.id}">Cancel</button>` : ''}
+                ${l.status === 'available' && l.servings === l.total_servings ? `<button class="btn danger sm" data-cancel="${l.id}">${tr('cancel')}</button>` : ''}
               </div>
             </div>
-          `).join('') : '<div class="empty"><span class="empty-emoji">🌱</span>Nothing in this view yet. Share surplus food using the form!</div>'}
+          `).join('') : `<div class="empty"><span class="empty-emoji">🌱</span>${tr('emptyDonor')}</div>`}
         </div>
       </div>
     </div>`;
@@ -891,6 +1226,15 @@ async function donorView() {
     };
   }
 
+  let foodPhoto = null;
+  const fpInput = $('#food-photo');
+  if (fpInput) {
+    fpInput.onchange = () => compressFoodImage(fpInput.files[0], (img) => {
+      foodPhoto = img.data;
+      $('#food-photo-label').textContent = '✅ ' + img.name;
+    });
+  }
+
   $('#gps-btn').onclick = () => {
     if (!navigator.geolocation) return toast('Geolocation not supported in this browser', 'err');
     navigator.geolocation.getCurrentPosition(
@@ -910,6 +1254,7 @@ async function donorView() {
     $$('#diet-chips [data-diet]').forEach((c) => c.classList.toggle('active', c.dataset.diet === val));
   };
   $$('#diet-chips [data-diet]').forEach((b) => { b.onclick = () => setDiet(b.dataset.diet); });
+  $$('#allergen-chips [data-all]').forEach((b) => { b.onclick = () => b.classList.toggle('active'); });
 
   $$('[data-preset]').forEach((b) => {
     b.onclick = () => {
@@ -922,14 +1267,14 @@ async function donorView() {
   });
   $$('[data-serv]').forEach((b) => { b.onclick = () => { $('[name=servings]').value = b.dataset.serv; }; });
   $$('[data-hrs]').forEach((b) => { b.onclick = () => { $('[name=hours]').value = b.dataset.hrs; }; });
-
-  $$('[data-dtab]').forEach((b) => {
-    b.onclick = () => { donorTab = b.dataset.dtab; donorView(); };
-  });
+  $$('[data-dtab]').forEach((b) => { b.onclick = () => { donorTab = b.dataset.dtab; donorView(); }; });
 
   $('#post').onsubmit = (e) => {
     e.preventDefault();
     const b = Object.fromEntries(new FormData(e.target));
+    b.safety_confirmed = $('[name=safety_confirmed]', e.target).checked;
+    b.allergens = $$('#allergen-chips .chip.active').map((c) => c.dataset.all);
+    if (foodPhoto) b.photo_data = foodPhoto;
     if (pin) {
       b.lat = pin.getLatLng().lat;
       b.lng = pin.getLatLng().lng;
@@ -945,7 +1290,16 @@ async function donorView() {
     );
   });
 
+  $$('[data-donor-handover]').forEach((b) => {
+    b.onclick = () => guard(
+      () => api(`/claims/${b.dataset.donorHandover}/donor-handover`, 'POST'),
+      'Handover confirmed!',
+      { celebrate: true }
+    );
+  });
+
   bindPinCopy();
+  bindPhotoZoom();
 }
 
 function bindPinCopy() {
@@ -955,6 +1309,12 @@ function bindPinCopy() {
       navigator.clipboard?.writeText(pin).catch(() => {});
       toast(`Handover PIN ${pin} copied`);
     };
+  });
+}
+
+function bindPhotoZoom() {
+  $$('[data-zoom-photo]').forEach((el) => {
+    el.onclick = () => openPhotoModal(el.dataset.zoomPhoto, el.dataset.zoomTitle || 'Food photo');
   });
 }
 
@@ -1014,8 +1374,8 @@ async function receiverView() {
     <div class="toolbar">
       <h2 style="margin:0">${tr('availTitle')} (${visible.length})</h2>
       <div class="chip-row">
-        <button type="button" class="chip ${sortBy === 'expires' ? 'active' : ''}" data-sort="expires">⏱️ Expiring soonest</button>
-        <button type="button" class="chip ${sortBy === 'servings' ? 'active' : ''}" data-sort="servings">🍱 Most servings</button>
+        <button type="button" class="chip ${sortBy === 'expires' ? 'active' : ''}" data-sort="expires">${tr('expSoon')}</button>
+        <button type="button" class="chip ${sortBy === 'servings' ? 'active' : ''}" data-sort="servings">${tr('mostServ')}</button>
       </div>
     </div>
 
@@ -1025,8 +1385,8 @@ async function receiverView() {
           ${uniqueAreas.map((a) => `<button type="button" class="chip ${areaFilter === a ? 'active' : ''}" data-area="${esc(a)}">${esc(a)}</button>`).join('')}
         </div>
         <div class="chip-row">
-          <button type="button" class="chip ${dietFilter === 'All' ? 'active' : ''}" data-df="All">All food</button>
-          ${Object.entries(DIET_META).map(([k, v]) => `<button type="button" class="chip ${dietFilter === k ? 'active' : ''}" data-df="${k}">${v.icon} ${v.label}</button>`).join('')}
+          <button type="button" class="chip ${dietFilter === 'All' ? 'active' : ''}" data-df="All">${tr('allFood')}</button>
+          ${Object.entries(DIET_META).map(([k, v]) => `<button type="button" class="chip ${dietFilter === k ? 'active' : ''}" data-df="${k}">${v.icon} ${tr(v.key)}</button>`).join('')}
         </div>
       </div>` : ''}
 
@@ -1040,23 +1400,27 @@ async function receiverView() {
       <div class="card-list">
         ${visible.length ? visible.map((l, i) => {
           const info = leftInfo(l.expires, l.created);
+          const waMsg = `Surplus food in ${l.area}: ${l.food} (${l.servings} servings) from ${l.donor}. ${info.text}!`;
           return `
             <div class="card ${info.state === 'urgent' ? 'urgent-card' : ''}" style="--i:${i}" data-listing-card="${l.id}">
+              ${l.has_photo ? `<img class="food-thumb" src="/api/listings/${l.id}/photo" alt="Food photo" data-zoom-photo="/api/listings/${l.id}/photo" data-zoom-title="${esc(l.food)}">` : ''}
               <div class="card-main">
                 <h3>
                   <span>${esc(l.food)}</span>
                   ${dietBadge(l.dietary)}
-                  <span class="servings-badge">${Number(l.servings)} servings</span>
+                  <span class="servings-badge">${Number(l.servings)}${l.total_servings && l.total_servings !== l.servings ? ' / ' + Number(l.total_servings) : ''} servings</span>
                 </h3>
-                <div class="meta">🏠 ${esc(l.donor)} ${donorRatingHTML(l)} · 📍 ${esc(l.area)}${l.address ? ', ' + esc(l.address) : ''}</div>
+                <div class="meta">🏠 ${esc(l.donor)} ${donorRatingHTML(l)} · 📍 ${esc(l.area)}${l.address ? ', ' + esc(l.address) : ''}${l.cooked_at ? ' · 🍳 ' + esc(l.cooked_at) : ''}</div>
                 ${l.notes ? `<div class="note-line">📝 ${esc(l.notes)}</div>` : ''}
+                ${allergensHTML(l.allergens)}
                 ${freshnessHTML(l)}
               </div>
               <div class="card-actions">
-                <button class="btn" data-claim="${l.id}" ${me.verified ? '' : 'disabled'}>Claim</button>
+                <a class="btn ghost sm" href="${waShareUrl(waMsg)}" target="_blank" rel="noopener noreferrer" title="Share on WhatsApp">📲</a>
+                <button class="btn" data-claim="${l.id}" ${me.verified ? '' : 'disabled'}>${tr('claim')}</button>
               </div>
             </div>`;
-        }).join('') : '<div class="empty"><span class="empty-emoji">🍽️</span>No surplus listings match your filters right now.</div>'}
+        }).join('') : `<div class="empty"><span class="empty-emoji">🍽️</span>${tr('emptyReceiver')}</div>`}
       </div>
     </div>
 
@@ -1065,22 +1429,34 @@ async function receiverView() {
       ${pending.length ? pending.map((l, i) => {
         const hasCoords = Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lng));
         const mapsUrl = hasCoords ? `https://www.google.com/maps/dir/?api=1&destination=${Number(l.lat)},${Number(l.lng)}` : '';
+        const cleanPhone = l.donor_phone ? String(l.donor_phone).replace(/[^+\d]/g, '') : '';
         return `
           <div class="card" style="--i:${i}">
+            ${l.has_photo ? `<img class="food-thumb" src="/api/listings/${l.id}/photo" alt="Food photo" data-zoom-photo="/api/listings/${l.id}/photo" data-zoom-title="${esc(l.food)}">` : ''}
             <div class="card-main">
               <h3><span>${esc(l.food)}</span>${dietBadge(l.dietary)}<span class="servings-badge">${Number(l.servings)} servings</span></h3>
               <div class="meta">🏠 ${esc(l.donor)} · 📍 ${esc(l.area)}, ${esc(l.address)}</div>
               ${l.notes ? `<div class="note-line">📝 ${esc(l.notes)}</div>` : ''}
+              ${allergensHTML(l.allergens)}
               ${freshnessHTML(l)}
-              ${handoverHTML(l, 'receiver')}
+              <div class="handover-box">
+                <div>
+                  ${l.volunteer_name ? `🚴 Rider: <strong>${esc(l.volunteer_name)}</strong> ${l.volunteer_phone ? `(${esc(l.volunteer_phone)})` : ''}` : '<span class="hint">No rider assigned yet — ask donor for the 4-digit PIN at pickup</span>'}
+                </div>
+                <div class="chip-row">
+                  ${cleanPhone ? `<a class="btn ghost sm" href="tel:${esc(cleanPhone)}">📞 Call Donor</a>` : ''}
+                  <button type="button" class="btn ghost sm" data-rider="${l.claim_id}">${tr('assignRider')}</button>
+                  <button type="button" class="btn ghost sm" data-pass="${l.claim_id}">${tr('pickupPass')}</button>
+                </div>
+              </div>
             </div>
             <div class="card-actions">
-              ${mapsUrl ? `<a class="btn ghost sm" href="${mapsUrl}" target="_blank" rel="noopener noreferrer">🧭 Directions</a>` : ''}
-              <button class="btn danger sm" data-unclaim="${l.id}">Release</button>
-              <button class="btn" data-pick="${l.id}">Mark picked up</button>
+              ${mapsUrl ? `<a class="btn ghost sm" href="${mapsUrl}" target="_blank" rel="noopener noreferrer">${tr('directions')}</a>` : ''}
+              <button class="btn danger sm" data-unclaim="${l.claim_id}">${tr('release')}</button>
+              <button class="btn" data-pick="${l.claim_id}">${tr('markPicked')}</button>
             </div>
           </div>`;
-      }).join('') : '<div class="empty"><span class="empty-emoji">🛵</span>No pending pickups. Claim a listing above to coordinate collection.</div>'}
+      }).join('') : `<div class="empty"><span class="empty-emoji">🛵</span>${tr('emptyPickups')}</div>`}
     </div>
 
     ${rescued.length ? `
@@ -1094,7 +1470,7 @@ async function receiverView() {
               ${l.rating ? `<div class="meta" style="margin-top:4px"><span class="rating-pill">${'⭐'.repeat(l.rating.stars)} Rated</span> ${l.rating.comment ? '· “' + esc(l.rating.comment) + '”' : ''}</div>` : ''}
             </div>
             <div class="card-actions">
-              ${l.rating ? pill('picked') : `<button class="btn ghost sm" data-rate="${l.id}">⭐ Rate donor</button>`}
+              ${l.rating ? pill('picked') : `<button class="btn ghost sm" data-rate="${l.id}">${tr('rateDonor')}</button>`}
             </div>
           </div>`).join('')}
       </div>` : ''}
@@ -1143,8 +1519,8 @@ async function receiverView() {
     b.onclick = () => {
       const listing = visible.find((x) => x.id === Number(b.dataset.claim));
       if (!listing) return;
-      openConfirmClaim(listing, () =>
-        guard(() => api(`/listings/${listing.id}/claim`, 'POST'), 'Claimed! Share the Handover PIN on pickup.', {
+      openConfirmClaim(listing, (claimBody) =>
+        guard(() => api(`/listings/${listing.id}/claim`, 'POST', claimBody), 'Claimed! Ask the donor for the 4-digit PIN at pickup.', {
           cardEl: b.closest('.card'),
         })
       );
@@ -1153,18 +1529,31 @@ async function receiverView() {
 
   $$('[data-unclaim]').forEach((b) => {
     b.onclick = () => guard(
-      () => api(`/listings/${b.dataset.unclaim}/unclaim`, 'POST'),
+      () => api(`/claims/${b.dataset.unclaim}/unclaim`, 'POST'),
       'Claim released so another NGO can rescue it',
       { cardEl: b.closest('.card') }
     );
   });
 
   $$('[data-pick]').forEach((b) => {
-    b.onclick = () => guard(
-      () => api(`/listings/${b.dataset.pick}/pickup`, 'POST'),
-      'Awesome! Meals marked as picked up.',
-      { celebrate: true, cardEl: b.closest('.card') }
-    );
+    b.onclick = () => {
+      const claim = pending.find((x) => x.claim_id === Number(b.dataset.pick));
+      if (claim) openPinPickupModal(claim);
+    };
+  });
+
+  $$('[data-rider]').forEach((b) => {
+    b.onclick = () => {
+      const claim = pending.find((x) => x.claim_id === Number(b.dataset.rider));
+      if (claim) openRiderModal(claim);
+    };
+  });
+
+  $$('[data-pass]').forEach((b) => {
+    b.onclick = () => {
+      const claim = pending.find((x) => x.claim_id === Number(b.dataset.pass));
+      if (claim) openPickupPassModal(claim);
+    };
   });
 
   $$('[data-rate]').forEach((b) => {
@@ -1201,19 +1590,19 @@ async function receiverView() {
   const myProofBtn = $('#my-proof-view');
   if (myProofBtn) myProofBtn.onclick = () => openProofModal(me);
 
-  bindPinCopy();
+  bindPhotoZoom();
 }
 
-/* ---------- Admin View & CSV Export ---------- */
+/* ---------- Admin View & CSV Export & Audit Log ---------- */
 function exportCsv(listings) {
   const safeCell = (v) => {
     let s = String(v ?? '');
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return '"' + s.replace(/"/g, '""') + '"';
   };
-  const header = ['ID', 'Food', 'Dietary', 'Servings', 'Donor', 'Receiver', 'Area', 'Status', 'Created'];
+  const header = ['ID', 'Food', 'Dietary', 'Remaining', 'TotalServings', 'Donor', 'Receiver', 'Area', 'Status', 'Created'];
   const rows = listings.map((l) => [
-    l.id, l.food, l.dietary, l.servings, l.donor, l.receiver || '', l.area, l.status, new Date(l.created).toISOString(),
+    l.id, l.food, l.dietary, l.servings, l.total_servings, l.donor, l.receiver || '', l.area, l.status, new Date(l.created).toISOString(),
   ]);
   const csv = [header, ...rows].map((r) => r.map(safeCell).join(',')).join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -1227,11 +1616,16 @@ function exportCsv(listings) {
 
 async function adminView() {
   killMap();
-  const [users, listings] = await Promise.all([api('/admin/users'), api('/admin/listings')]);
+  const [users, listings, statsData, audit] = await Promise.all([
+    api('/admin/users'),
+    api('/admin/listings'),
+    api('/stats'),
+    api('/admin/audit'),
+  ]);
   const pendingCount = users.filter((u) => !u.verified).length;
   const verifiedCount = users.filter((u) => u.verified).length;
   const activeCount = listings.filter((l) => l.status === 'available' || l.status === 'claimed').length;
-  const rescuedMeals = listings.filter((l) => l.status === 'picked').reduce((s, l) => s + Number(l.servings || 0), 0);
+  const rescuedMeals = statsData.meals || 0;
 
   const q = adminQuery.trim().toLowerCase();
   const fUsers = q ? users.filter((u) => (u.name + u.email + u.phone).toLowerCase().includes(q)) : users;
@@ -1281,6 +1675,7 @@ async function adminView() {
             ` : '<div class="note-line">⚠️ This signup has not submitted registration proof yet. Ask them to upload their NGO certificate before approving.</div>'}
           </div>
           <div class="card-actions">
+            <button class="btn ghost sm" data-reset-pw="${u.id}">🔑 Reset PW</button>
             ${!u.verified ? `<button class="btn ghost sm" data-req-changes="${u.id}">Request changes</button>` : ''}
             <button class="btn ${u.verified ? 'ghost' : ''}" data-ver="${u.id}" data-to="${u.verified ? 0 : 1}">${u.verified ? 'Revoke' : 'Approve NGO'}</button>
           </div>
@@ -1293,14 +1688,23 @@ async function adminView() {
       ${fListings.length ? fListings.map((l, i) => `
         <div class="card" style="--i:${i}">
           <div class="card-main">
-            <h3><span>${esc(l.food)}</span>${dietBadge(l.dietary)}<span class="servings-badge">${Number(l.servings)} servings</span></h3>
-            <div class="meta">🏠 ${esc(l.donor)} · 📍 ${esc(l.area)}${l.receiver ? ' · Claimed by ' + esc(l.receiver) : ''}</div>
+            <h3><span>${esc(l.food)}</span>${dietBadge(l.dietary)}<span class="servings-badge">${Number(l.servings)} / ${Number(l.total_servings)} left</span></h3>
+            <div class="meta">🏠 ${esc(l.donor)} · 📍 ${esc(l.area)}${l.receiver ? ' · Last claimed by ' + esc(l.receiver) : ''}</div>
           </div>
           <div class="card-actions">
             ${pill(l.status)}
             ${['available', 'claimed'].includes(l.status) ? `<button class="btn danger sm" data-del="${l.id}">Remove</button>` : ''}
           </div>
         </div>`).join('') : '<div class="empty"><span class="empty-emoji">📭</span>No matching listings.</div>'}
+    </div>
+
+    <h2>📜 Audit Log (${audit.length})</h2>
+    <div class="audit-list">
+      ${audit.length ? audit.map((a) => `
+        <div class="audit-row">
+          <span><strong>${esc(a.actor_name || 'Admin')}</strong> · ${esc(a.action)} (${esc(a.target_type)} #${Number(a.target_id)})${a.detail ? ': ' + esc(a.detail) : ''}</span>
+          <span class="hint">${new Date(a.created).toLocaleString()}</span>
+        </div>`).join('') : '<div class="hint">No admin audit entries yet.</div>'}
     </div>`;
 
   $('#export-csv').onclick = () => exportCsv(listings);
@@ -1333,7 +1737,15 @@ async function adminView() {
       if (u) openRequestChangesModal(u);
     };
   });
-
+  $$('[data-reset-pw]').forEach((b) => {
+    b.onclick = async () => {
+      try {
+        const res = await api(`/admin/users/${b.dataset.resetPw}/reset-password`, 'POST');
+        navigator.clipboard?.writeText(res.temp_password).catch(() => {});
+        toast(`Temporary password (copied): ${res.temp_password}`);
+      } catch (e) { toast(e.message, 'err'); }
+    };
+  });
   $$('[data-del]').forEach((b) => {
     b.onclick = () => {
       if (b.dataset.armed !== '1') {
@@ -1354,11 +1766,12 @@ function renderUserChip() {
   const initials = (me.name || 'U').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('');
   const pending = me.role === 'receiver' && !me.verified;
   who.innerHTML = `
-    <span class="user-pill">
+    <button type="button" class="user-pill clickable" id="open-profile" title="Profile & alert settings">
       <span class="avatar">${esc(initials)}</span>
       <span>${esc(me.name)}</span>
       <span class="role-tag ${pending ? 'pending' : ''}">${pending ? 'Pending NGO' : esc(me.role)}</span>
-    </span>`;
+    </button>`;
+  $('#open-profile').onclick = openProfileModal;
 }
 
 async function render({ showSkeleton = false } = {}) {
@@ -1389,8 +1802,8 @@ function connectEvents() {
     }
     try {
       const payload = JSON.parse(ev.data || '{}');
-      if (payload.action === 'created') pushNotification(`New surplus food in ${payload.area || 'Agartala'}: ${payload.food || ''} (${payload.servings || ''} servings)`);
-      else if (payload.action === 'claimed') pushNotification(`Surplus listing claimed in ${payload.area || 'Agartala'}`);
+      if (payload.action === 'created') pushNotification(`New surplus food in ${payload.area || 'Agartala'}: ${payload.food || ''} (${payload.servings || ''} servings)`, payload.area);
+      else if (payload.action === 'claimed') pushNotification(`Surplus listing claimed in ${payload.area || 'Agartala'}`, payload.area);
       else if (payload.action === 'picked') pushNotification('A food rescue pickup was just completed!');
       else if (payload.action === 'released') pushNotification('A claimed listing was released and is available again.');
       else if (payload.action === 'verified') pushNotification('An NGO verification status was updated.');
@@ -1412,6 +1825,7 @@ $('#logout').onclick = async () => {
   render();
 };
 
+initPWA();
 initTheme();
 initLanguage();
 initNotifications();

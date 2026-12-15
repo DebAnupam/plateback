@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#175c3c">
 <title>Plateback – Share surplus food before it’s wasted</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -33,6 +36,7 @@
         <span class="pulse-dot"></span>
         <span class="live-text">Live</span>
       </span>
+      <button id="install-btn" class="btn ghost sm" type="button" hidden title="Install Plateback app">📲 <span class="hide-sm" data-i18n="installBtn">Install</span></button>
       <button id="impact-btn" class="btn ghost sm" type="button" title="Community impact leaderboard">🏆 <span class="hide-sm" data-i18n="impactBtn">Impact</span></button>
       <div class="notif-wrap">
         <button id="notif-btn" class="icon-btn" type="button" aria-label="Notifications" title="Live notifications">
