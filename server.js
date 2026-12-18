@@ -196,7 +196,40 @@ function createServer(db) {
     const live = db.prepare("SELECT COUNT(*) n FROM listings WHERE status='available' AND expires>? AND servings>0").get(now).n;
     const donors = db.prepare('SELECT COUNT(DISTINCT donor_id) n FROM listings').get().n;
     const pickups = db.prepare("SELECT COUNT(*) n FROM claims WHERE status='picked'").get().n;
-    return { meals, live, donors, pickups };
+    const waste_kg = Math.round(meals * 0.4 * 10) / 10;
+    const co2_kg = Math.round(meals * 1.0 * 10) / 10;
+    return { meals, live, donors, pickups, waste_kg, co2_kg };
+  });
+
+  route('GET', '/api/my/certificate', ({ user }) => {
+    need(user, 'donor', 'receiver');
+    let row;
+    if (user.role === 'donor') {
+      row = db.prepare(`
+        SELECT COUNT(c.id) pickups, COALESCE(SUM(c.servings),0) meals,
+          (SELECT ROUND(AVG(stars),1) FROM ratings WHERE donor_id=?) rating
+        FROM claims c JOIN listings l ON l.id=c.listing_id
+        WHERE l.donor_id=? AND c.status='picked'
+      `).get(user.id, user.id);
+    } else {
+      row = db.prepare(`
+        SELECT COUNT(id) pickups, COALESCE(SUM(servings),0) meals
+        FROM claims WHERE receiver_id=? AND status='picked'
+      `).get(user.id);
+    }
+    const meals = Number(row?.meals || 0);
+    return {
+      name: user.name,
+      role: user.role,
+      verified: Boolean(user.verified),
+      meals,
+      pickups: Number(row?.pickups || 0),
+      waste_kg: Math.round(meals * 0.4 * 10) / 10,
+      co2_kg: Math.round(meals * 1.0 * 10) / 10,
+      rating: row?.rating ?? null,
+      certificate_id: `PB-${user.role === 'donor' ? 'D' : 'R'}${user.id}-${new Date().getFullYear()}`,
+      issued_at: Date.now(),
+    };
   });
 
   route('GET', '/api/impact', () => {
@@ -693,6 +726,27 @@ function createServer(db) {
       FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
       ORDER BY a.id DESC LIMIT 50
     `).all();
+  });
+
+  route('GET', '/api/admin/backup', ({ user, res }) => {
+    need(user, 'admin');
+    const users = db.prepare(`SELECT ${auth.USER_FIELDS}, u.created FROM users u ORDER BY u.id`).all();
+    const listings = db.prepare(`SELECT id,donor_id,food,servings,total_servings,area,address,lat,lng,expires,status,receiver_id,claimed_at,picked_at,created,dietary,notes,allergens,cooked_at,safety_confirmed,(photo_data IS NOT NULL) AS has_photo FROM listings ORDER BY id`).all();
+    logAudit(user.id, 'backup_export', 'system', 0, `Exported ${listings.length} listings, ${users.length} users`);
+    const payload = {
+      exported_at: new Date().toISOString(),
+      users,
+      listings,
+      claims: db.prepare('SELECT id,listing_id,receiver_id,servings,status,volunteer_name,volunteer_phone,pickup_deadline,claimed_at,picked_at FROM claims ORDER BY id').all(),
+      ratings: db.prepare('SELECT * FROM ratings ORDER BY id').all(),
+      audit_logs: db.prepare('SELECT * FROM audit_logs ORDER BY id').all(),
+    };
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': `attachment; filename="plateback-backup-${new Date().toISOString().slice(0, 10)}.json"`,
+      'Cache-Control': 'private, no-store',
+    });
+    res.end(JSON.stringify(payload, null, 2));
   });
 
   function cookie(req) {

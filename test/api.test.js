@@ -249,3 +249,44 @@ test('no-login rider pass link and ghost-claim auto-release', async () => {
   assert.ok(restored);
   assert.strictEqual(restored.servings, 20);
 });
+
+test('climate stats, impact certificate, and admin JSON backup', async () => {
+  const donor = client(), ngo = client(), admin = client();
+  await reg(donor, 'donor', 'd6');
+  await reg(ngo, 'receiver', 'r7');
+  db.prepare("UPDATE users SET verified=1 WHERE email='r7@t.io'").run();
+  assert.strictEqual((await admin('POST', '/api/login', { email: 'admin@t.io', password: 'adminpass1' })).status, 200);
+
+  const posted = await donor('POST', '/api/listings', { ...food, servings: 10 });
+  const c = await ngo('POST', `/api/listings/${posted.data.id}/claim`);
+  const pin = (await donor('GET', '/api/my/listings')).data.find((x) => x.id === posted.data.id).claims[0].pickup_code;
+  assert.strictEqual((await ngo('POST', `/api/claims/${c.data.claim_id}/pickup`, { code: pin })).status, 200);
+
+  const s = await ngo('GET', '/api/stats');
+  assert.ok(s.data.waste_kg > 0);
+  assert.ok(s.data.co2_kg > 0);
+
+  const dCert = await donor('GET', '/api/my/certificate');
+  assert.strictEqual(dCert.status, 200);
+  assert.strictEqual(dCert.data.meals, 10);
+  assert.strictEqual(dCert.data.waste_kg, 4);
+  assert.strictEqual(dCert.data.co2_kg, 10);
+  assert.match(dCert.data.certificate_id, /^PB-D\d+-\d{4}$/);
+
+  const rCert = await ngo('GET', '/api/my/certificate');
+  assert.strictEqual(rCert.status, 200);
+  assert.strictEqual(rCert.data.meals, 10);
+  assert.strictEqual((await admin('GET', '/api/my/certificate')).status, 403);
+
+  // Non-admin cannot download backup
+  assert.strictEqual((await ngo('GET', '/api/admin/backup')).status, 403);
+
+  // Admin downloads sanitized JSON backup
+  const bk = await admin('GET', '/api/admin/backup');
+  assert.strictEqual(bk.status, 200);
+  assert.match(bk.headers.get('content-disposition') || '', /plateback-backup-/);
+  assert.ok(Array.isArray(bk.data.users) && bk.data.users.every((u) => u.pw === undefined));
+  assert.ok(Array.isArray(bk.data.listings));
+  assert.ok(Array.isArray(bk.data.claims));
+  assert.ok(bk.data.audit_logs.some((a) => a.action === 'backup_export'));
+});

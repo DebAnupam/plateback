@@ -303,10 +303,10 @@ h2 {
 /* ---------- Impact Counter Ribbon ---------- */
 .counter {
   display: grid;
-  grid-template-columns: 1fr auto 1fr auto 1fr;
+  grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr;
   align-items: center;
-  gap: 16px;
-  padding: 16px 22px;
+  gap: 14px;
+  padding: 16px 20px;
   border-radius: var(--radius);
   background: linear-gradient(135deg, #144d32 0%, #1d6b47 55%, #247851 100%);
   color: #ffffff;
@@ -1371,4 +1371,66 @@ input:focus, select:focus {
   background: var(--surface);
   border: 1px solid var(--line);
   font-size: 13px;
+}
+
+/* ---------- Impact Certificate & Print Support ---------- */
+.cert-card {
+  border: 2px solid var(--green);
+  border-radius: 18px;
+  padding: 24px 20px;
+  background: radial-gradient(circle at top right, var(--gold-soft), transparent 55%), var(--bg-elev);
+  text-align: center;
+  position: relative;
+}
+.cert-seal {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  background: var(--green);
+  color: var(--on-green);
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  box-shadow: 0 6px 18px rgba(23, 92, 60, 0.25);
+}
+.cert-name {
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 26px;
+  font-weight: 700;
+  margin: 6px 0;
+  color: var(--ink);
+}
+.cert-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 16px 0;
+}
+.cert-stat {
+  padding: 10px 8px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.cert-stat b {
+  display: block;
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 20px;
+  color: var(--green);
+}
+.cert-stat span { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+
+@media (max-width: 860px) {
+  .counter { grid-template-columns: 1fr auto 1fr; }
+  .counter .stat-divider:nth-of-type(4) { display: none; }
+}
+
+@media print {
+  body * { visibility: hidden; }
+  #modal-root, #modal-root .cert-print-area, #modal-root .cert-print-area * { visibility: visible; }
+  #modal-root { position: fixed; inset: 0; background: #fff; }
+  .modal-backdrop { background: #fff; padding: 0; }
+  .modal-card { box-shadow: none; border: 0; width: 100%; }
+  .no-print { display: none !important; }
 }

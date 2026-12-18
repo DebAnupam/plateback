@@ -29,6 +29,25 @@ const T = {
     mealsSaved: 'meals saved',
     availableNow: 'available now',
     activeDonors: 'active donors',
+    co2Saved: 'kg CO₂e avoided (est.)',
+    certBtn: '🏅 My Certificate',
+    backupBtn: '⬇️ Backup JSON',
+    exportCsv: '⬇️ Export CSV',
+    approvalsTitle: '🛡️ Receiver approvals',
+    allListingsTitle: '📋 All listings',
+    auditTitle: '📜 Audit Log',
+    step1Title: 'Post with photo & safety check',
+    step1Desc: 'Share servings, allergens, dietary tag, and drop a pickup pin.',
+    step2Title: 'Verified NGOs split or claim',
+    step2Desc: 'Batch splitting, rider dispatch, and a 4-digit Handover PIN for pickup.',
+    step3Title: 'Rate & track community impact',
+    step3Desc: 'Live freshness bars, area leaderboard, and instant alerts.',
+    lblNameOrg: 'Name or organisation',
+    lblRole: 'I am a',
+    lblPhone: 'Phone',
+    lblEmail: 'Email',
+    lblPass: 'Password',
+    demoTitle: 'Quick demo login (seeded accounts)',
     heroEyebrow: '✨ Real-time food rescue for Agartala',
     heroTitle: 'Good food shouldn’t go in the bin.',
     heroLead: 'Hostels, restaurants, and event halls share surplus meals in seconds. Verified NGOs and volunteers claim and deliver them before expiry.',
@@ -86,6 +105,25 @@ const T = {
     mealsSaved: 'খাবার বাঁচানো হয়েছে',
     availableNow: 'এখন উপলব্ধ',
     activeDonors: 'সক্রিয় দাতা',
+    co2Saved: 'কেজি CO₂e সাশ্রয় (আনুমানিক)',
+    certBtn: '🏅 আমার সার্টিফিকেট',
+    backupBtn: '⬇️ ব্যাকআপ JSON',
+    exportCsv: '⬇️ CSV ডাউনলোড',
+    approvalsTitle: '🛡️ এনজিও অনুমোদন',
+    allListingsTitle: '📋 সমস্ত তালিকা',
+    auditTitle: '📜 অডিট লগ',
+    step1Title: 'ছবি ও সুরক্ষা যাচাইসহ পোস্ট করুন',
+    step1Desc: 'পরিবেশন সংখ্যা, অ্যালার্জেন, খাবারের ধরন এবং ম্যাপ পিন দিন।',
+    step2Title: 'যাচাইকৃত এনজিও ভাগ বা দাবি করে',
+    step2Desc: 'আংশিক দাবি, রাইডার পাঠানো এবং ৪-অঙ্কের পিন যাচাই।',
+    step3Title: 'রেটিং ও সমাজে প্রভাব দেখুন',
+    step3Desc: 'তাজা থাকার বার, এলাকার লিডারবোর্ড এবং তাৎক্ষণিক অ্যালার্ট।',
+    lblNameOrg: 'নাম বা প্রতিষ্ঠানের নাম',
+    lblRole: 'আমি একজন',
+    lblPhone: 'ফোন নম্বর',
+    lblEmail: 'ইমেইল',
+    lblPass: 'পাসওয়ার্ড',
+    demoTitle: 'দ্রুত ডেমো লগ ইন',
     heroEyebrow: '✨ আগরতলার জন্য রিয়েল-টাইম খাদ্য উদ্ধার',
     heroTitle: 'ভালো খাবার ডাস্টবিনে ফেলা উচিত নয়।',
     heroLead: 'হোস্টেল, রেস্তোরাঁ ও অনুষ্ঠান গৃহ থেকে অতিরিক্ত খাবার মুহূর্তে শেয়ার করুন। যাচাইকৃত এনজিও ও স্বেচ্ছাসেবকরা নষ্ট হওয়ার আগেই তা পৌঁছে দেন।',
@@ -901,6 +939,112 @@ function openProfileModal() {
   };
 }
 
+function downloadCertificatePng(cert) {
+  const c = document.createElement('canvas');
+  c.width = 1200;
+  c.height = 800;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f6f3ea';
+  ctx.fillRect(0, 0, 1200, 800);
+  ctx.strokeStyle = '#175c3c';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(36, 36, 1128, 728);
+  ctx.strokeStyle = '#e59a16';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(56, 56, 1088, 688);
+
+  ctx.fillStyle = '#175c3c';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('PLATEBACK · AGARTALA FOOD RESCUE', 600, 145);
+
+  ctx.fillStyle = '#16241c';
+  ctx.font = 'bold 54px Georgia, serif';
+  ctx.fillText('Certificate of Community Impact', 600, 225);
+
+  ctx.fillStyle = '#5a6a60';
+  ctx.font = '26px sans-serif';
+  ctx.fillText(`Proudly presented to (${cert.role === 'donor' ? 'Food Donor' : 'Food Rescue Partner'})`, 600, 300);
+
+  ctx.fillStyle = '#175c3c';
+  ctx.font = 'bold 60px Georgia, serif';
+  ctx.fillText(cert.name, 600, 385);
+
+  const cards = [
+    { val: String(cert.meals), lbl: 'Meals Rescued' },
+    { val: `${cert.waste_kg} kg`, lbl: 'Food Waste Avoided (est.)' },
+    { val: `${cert.co2_kg} kg`, lbl: 'CO2e Prevented (est.)' },
+  ];
+  cards.forEach((item, i) => {
+    const x = 160 + i * 310;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x, 455, 260, 140);
+    ctx.strokeStyle = '#cfc8b7';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, 455, 260, 140);
+    ctx.fillStyle = '#175c3c';
+    ctx.font = 'bold 42px Georgia, serif';
+    ctx.fillText(item.val, x + 130, 520);
+    ctx.fillStyle = '#5a6a60';
+    ctx.font = '18px sans-serif';
+    ctx.fillText(item.lbl, x + 130, 562);
+  });
+
+  ctx.fillStyle = '#5a6a60';
+  ctx.font = '20px sans-serif';
+  ctx.fillText(`Certificate ID: ${cert.certificate_id} · Issued ${new Date(cert.issued_at).toLocaleDateString()}`, 600, 685);
+
+  const a = document.createElement('a');
+  a.href = c.toDataURL('image/png');
+  a.download = `plateback-certificate-${cert.certificate_id}.png`;
+  a.click();
+  toast('Impact certificate PNG downloaded!');
+}
+
+async function openCertificateModal() {
+  $('#modal-root').innerHTML = `
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <h3>🏅 Generating Impact Certificate…</h3>
+      </div>
+    </div>`;
+  $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
+  try {
+    const cert = await api('/my/certificate');
+    $('#modal-root').innerHTML = `
+      <div class="modal-backdrop" id="modal-backdrop">
+        <div class="modal-card cert-print-area" role="dialog" aria-modal="true" style="width:min(560px,100%)">
+          <div class="cert-card">
+            <div class="cert-seal">🏅</div>
+            <div class="hint" style="text-transform:uppercase;letter-spacing:0.08em;font-weight:700">Plateback · Agartala Food Rescue</div>
+            <h3 style="margin:6px 0 4px">Certificate of Impact</h3>
+            <div class="meta">Awarded to (${cert.role === 'donor' ? 'Surplus Food Donor' : 'Food Rescue Partner'})</div>
+            <div class="cert-name">${esc(cert.name)}</div>
+            <div class="cert-stats">
+              <div class="cert-stat"><b>${Number(cert.meals)}</b><span>Meals Rescued</span></div>
+              <div class="cert-stat"><b>${Number(cert.waste_kg)} kg</b><span>Food Saved (est.)</span></div>
+              <div class="cert-stat"><b>${Number(cert.co2_kg)} kg</b><span>CO₂e Avoided (est.)</span></div>
+            </div>
+            <div class="hint">${Number(cert.pickups)} completed pickups${cert.rating ? ` · ⭐ ${cert.rating} donor rating` : ''}</div>
+            <div class="hint" style="margin-top:4px">ID: <code>${esc(cert.certificate_id)}</code> · ${new Date(cert.issued_at).toLocaleDateString()}</div>
+          </div>
+          <div class="modal-actions no-print" style="margin-top:14px">
+            <button type="button" class="btn ghost sm" id="cert-print">🖨️ Print / PDF</button>
+            <button type="button" class="btn sm" id="cert-png">⬇️ Download PNG</button>
+            <button type="button" class="btn ghost sm" id="cert-close">Close</button>
+          </div>
+        </div>
+      </div>`;
+    $('#cert-close').onclick = closeModal;
+    $('#cert-print').onclick = () => window.print();
+    $('#cert-png').onclick = () => downloadCertificatePng(cert);
+    $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
+  } catch (e) {
+    closeModal();
+    toast(e.message, 'err');
+  }
+}
+
 async function openImpactModal() {
   $('#modal-root').innerHTML = `
     <div class="modal-backdrop" id="modal-backdrop">
@@ -916,9 +1060,12 @@ async function openImpactModal() {
     $('#modal-root').innerHTML = `
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="modal-card" role="dialog" aria-modal="true" style="max-height:85vh;overflow-y:auto">
-          <div style="display:flex;justify-content:space-between;align-items:center">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
             <h3 style="margin:0">🏆 Impact Leaderboard</h3>
-            <button type="button" class="btn ghost sm" id="lb-close">Close</button>
+            <div class="chip-row">
+              ${me && (me.role === 'donor' || me.role === 'receiver') ? `<button type="button" class="btn sm" id="lb-cert">${tr('certBtn')}</button>` : ''}
+              <button type="button" class="btn ghost sm" id="lb-close">Close</button>
+            </div>
           </div>
 
           <div class="lb-section">
@@ -953,6 +1100,8 @@ async function openImpactModal() {
         </div>
       </div>`;
     $('#lb-close').onclick = closeModal;
+    const lbCert = $('#lb-cert');
+    if (lbCert) lbCert.onclick = openCertificateModal;
     $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
   } catch (e) {
     closeModal();
@@ -967,6 +1116,7 @@ async function stats() {
     animateCount($('#s-meals'), s.meals);
     animateCount($('#s-live'), s.live);
     animateCount($('#s-donors'), s.donors);
+    animateCount($('#s-co2'), Math.round(s.co2_kg || 0));
   } catch {}
 }
 
@@ -994,9 +1144,9 @@ function authView() {
         <h1>${tr('heroTitle')}</h1>
         <p class="hero-lead">${tr('heroLead')}</p>
         <div class="flow-steps">
-          <div class="flow-step" style="--i:0"><span class="step-num">1</span><div><strong>Post with photo & safety check</strong><span>Share servings, allergens, dietary tag, and drop a pickup pin.</span></div></div>
-          <div class="flow-step" style="--i:1"><span class="step-num">2</span><div><strong>Verified NGOs split or claim</strong><span>Batch splitting, rider dispatch, and a 4-digit Handover PIN for pickup.</span></div></div>
-          <div class="flow-step" style="--i:2"><span class="step-num">3</span><div><strong>Rate & track community impact</strong><span>Live freshness bars, area leaderboard, and instant alerts.</span></div></div>
+          <div class="flow-step" style="--i:0"><span class="step-num">1</span><div><strong>${tr('step1Title')}</strong><span>${tr('step1Desc')}</span></div></div>
+          <div class="flow-step" style="--i:1"><span class="step-num">2</span><div><strong>${tr('step2Title')}</strong><span>${tr('step2Desc')}</span></div></div>
+          <div class="flow-step" style="--i:2"><span class="step-num">3</span><div><strong>${tr('step3Title')}</strong><span>${tr('step3Desc')}</span></div></div>
         </div>
         ${areaNames.length ? `<div class="area-ribbon">${areaNames.map((a, i) => `<span class="mini-tag" style="--i:${i}">📍 ${esc(a)}</span>`).join('')}</div>` : ''}
       </div>
@@ -1010,21 +1160,21 @@ function authView() {
 
         <form class="box" id="auth">
           ${reg ? `
-            <label class="full">Name or organisation<input name="name" required minlength="2" placeholder="e.g. Netaji Hostel Mess"></label>
-            <label>I am a
+            <label class="full">${tr('lblNameOrg')}<input name="name" required minlength="2" placeholder="e.g. Netaji Hostel Mess"></label>
+            <label>${tr('lblRole')}
               <select name="role" id="reg-role">
                 <option value="donor">Donor (I have surplus food)</option>
                 <option value="receiver">Receiver (NGO or volunteer)</option>
               </select>
             </label>
-            <label>Phone<input name="phone" required inputmode="tel" minlength="10" placeholder="10-digit number"></label>
+            <label>${tr('lblPhone')}<input name="phone" required inputmode="tel" minlength="10" placeholder="10-digit number"></label>
             <div class="proof-section" id="reg-ngo-proof" hidden>
               <h4>🛡️ NGO Verification Proof (helps Admin approve faster)</h4>
               ${proofFormFields({})}
             </div>
           ` : ''}
-          <label class="full">Email<input name="email" type="email" required placeholder="you@example.com"></label>
-          <label class="full">Password
+          <label class="full">${tr('lblEmail')}<input name="email" type="email" required placeholder="you@example.com"></label>
+          <label class="full">${tr('lblPass')}
             <div class="pw-wrap">
               <input name="password" type="password" required minlength="8" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="Minimum 8 characters">
               <button class="pw-eye" type="button" id="toggle-pw">Show</button>
@@ -1036,7 +1186,7 @@ function authView() {
 
         ${!reg ? `
           <div class="demo-box">
-            <div class="demo-title">Quick demo login (seeded accounts)</div>
+            <div class="demo-title">${tr('demoTitle')}</div>
             <div class="demo-chips">
               <button type="button" class="chip" data-demo="mess@demo.local" data-pw="demo12345">🍛 Donor</button>
               <button type="button" class="chip" data-demo="asha@demo.local" data-pw="demo12345">✅ Verified NGO</button>
@@ -1225,6 +1375,7 @@ async function donorView() {
       <div>
         <div class="toolbar" style="margin-top:26px">
           <h2 style="margin:0">${tr('yourListings')} (${mine.length})</h2>
+          <button type="button" class="btn ghost sm" id="donor-cert">${tr('certBtn')}</button>
         </div>
         <div class="tabs" style="--tab-count:3;--tab-index:${donorTab === 'all' ? 0 : donorTab === 'active' ? 1 : 2}">
           <div class="tab-indicator"></div>
@@ -1373,6 +1524,9 @@ async function donorView() {
       toast('Pre-filled from past listing! Confirm hours and click Share.');
     };
   });
+
+  const dCert = $('#donor-cert');
+  if (dCert) dCert.onclick = openCertificateModal;
 
   bindPinCopy();
   bindPhotoZoom();
@@ -1554,7 +1708,10 @@ async function receiverView() {
     </div>
 
     ${rescued.length ? `
-      <h2>${tr('rescuesTitle')} (${rescued.length})</h2>
+      <div class="toolbar" style="margin-top:26px">
+        <h2 style="margin:0">${tr('rescuesTitle')} (${rescued.length})</h2>
+        <button type="button" class="btn ghost sm" id="rcv-cert">${tr('certBtn')}</button>
+      </div>
       <div class="card-list">
         ${rescued.slice(0, 8).map((l, i) => `
           <div class="card" style="--i:${i}">
@@ -1709,6 +1866,8 @@ async function receiverView() {
   }
   const myProofBtn = $('#my-proof-view');
   if (myProofBtn) myProofBtn.onclick = () => openProofModal(me);
+  const rCert = $('#rcv-cert');
+  if (rCert) rCert.onclick = openCertificateModal;
 
   bindPhotoZoom();
 }
@@ -1760,10 +1919,11 @@ async function adminView() {
     </div>
 
     <div class="toolbar">
-      <h2 style="margin:0">🛡️ Receiver approvals</h2>
+      <h2 style="margin:0">${tr('approvalsTitle')}</h2>
       <div class="chip-row">
-        <input id="admin-search" type="search" value="${esc(adminQuery)}" placeholder="Search NGOs, food, or donors…" style="max-width:260px">
-        <button type="button" class="btn ghost sm" id="export-csv">⬇️ Export CSV</button>
+        <input id="admin-search" type="search" value="${esc(adminQuery)}" placeholder="Search NGOs, food, or donors…" style="max-width:240px">
+        <button type="button" class="btn ghost sm" id="export-csv">${tr('exportCsv')}</button>
+        <a class="btn ghost sm" href="/api/admin/backup" download>${tr('backupBtn')}</a>
       </div>
     </div>
 
@@ -1803,7 +1963,7 @@ async function adminView() {
       }).join('') : '<div class="empty"><span class="empty-emoji">🔍</span>No matching receivers.</div>'}
     </div>
 
-    <h2>📋 All listings (${fListings.length})</h2>
+    <h2>${tr('allListingsTitle')} (${fListings.length})</h2>
     <div class="card-list">
       ${fListings.length ? fListings.map((l, i) => `
         <div class="card" style="--i:${i}">
@@ -1818,7 +1978,7 @@ async function adminView() {
         </div>`).join('') : '<div class="empty"><span class="empty-emoji">📭</span>No matching listings.</div>'}
     </div>
 
-    <h2>📜 Audit Log (${audit.length})</h2>
+    <h2>${tr('auditTitle')} (${audit.length})</h2>
     <div class="audit-list">
       ${audit.length ? audit.map((a) => `
         <div class="audit-row">
