@@ -16,6 +16,7 @@ let dietFilter = 'All';
 let sortBy = 'expires';
 let donorTab = 'all';
 let adminQuery = '';
+let myCoords = null;
 let lang = localStorage.getItem('plateback-lang') === 'bn' ? 'bn' : 'en';
 let soundOn = localStorage.getItem('plateback-sound') !== 'off';
 let notifications = [];
@@ -54,6 +55,8 @@ const T = {
     history: 'History',
     expSoon: '⏱️ Expiring soonest',
     mostServ: '🍱 Most servings',
+    nearest: '📍 Nearest',
+    repost: '🔁 Repost',
     allFood: 'All food',
     status_available: 'Available',
     status_claimed: 'Claimed',
@@ -109,6 +112,8 @@ const T = {
     history: 'ইতিহাস',
     expSoon: '⏱️ শীঘ্রই মেয়াদ শেষ',
     mostServ: '🍱 সর্বাধিক পরিবেশন',
+    nearest: '📍 নিকটতম',
+    repost: '🔁 পুনরায় পোস্ট',
     allFood: 'সব খাবার',
     status_available: 'উপলব্ধ',
     status_claimed: 'দাবি করা হয়েছে',
@@ -509,6 +514,25 @@ function waShareUrl(text) {
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
+function distanceKm(lat1, lng1, lat2, lng2) {
+  if ([lat1, lng1, lat2, lng2].some((v) => v == null || !Number.isFinite(Number(v)))) return null;
+  const R = 6371;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function getRefCoords() {
+  if (myCoords) return myCoords;
+  if (me && me.alert_areas && me.alert_areas !== 'ALL') {
+    const first = me.alert_areas.split(',')[0];
+    if (areas[first]) return { lat: areas[first][0], lng: areas[first][1], label: first };
+  }
+  return null;
+}
+
 function skeletons(n = 3) {
   return `<div class="card-list">${Array.from({ length: n }, () => '<div class="skeleton"></div>').join('')}</div>`;
 }
@@ -599,6 +623,17 @@ function openConfirmClaim(listing, onConfirm) {
           </label>
         </div>
 
+        <div class="split-box">
+          <label>Pickup ETA / Auto-release if uncollected
+            <select id="claim-eta">
+              <option value="30">Within 30 min</option>
+              <option value="45" selected>Within 45 min (default)</option>
+              <option value="60">Within 60 min</option>
+              <option value="90">Within 90 min</option>
+            </select>
+          </label>
+        </div>
+
         <div class="modal-actions" style="margin-top:12px">
           <button class="btn ghost" type="button" id="m-cancel">Not yet</button>
           <button class="btn" type="button" id="m-ok">Confirm claim</button>
@@ -614,12 +649,14 @@ function openConfirmClaim(listing, onConfirm) {
     if (!Number.isFinite(qty) || qty < 1 || qty > maxS) return toast(`Enter servings between 1 and ${maxS}`, 'err');
     const vName = $('#claim-vname').value.trim();
     const vPhone = $('#claim-vphone').value.trim();
+    const eta = Number($('#claim-eta').value) || 45;
     const btn = $('#m-ok');
     btn.disabled = true;
     btn.textContent = 'Claiming…';
     closeModal();
     await onConfirm({
       servings: qty,
+      eta_mins: eta,
       volunteer_name: vName || undefined,
       volunteer_phone: vPhone || undefined,
     });
@@ -684,30 +721,41 @@ function openRiderModal(claim) {
 }
 
 function openPickupPassModal(claim) {
-  const passText = `Plateback Pickup Pass\nNGO: ${me.name}\nFood: ${claim.food} (${claim.servings} servings)\nDonor: ${claim.donor} (${claim.donor_phone || ''})\nSpot: ${claim.area}, ${claim.address}${claim.volunteer_name ? `\nRider: ${claim.volunteer_name} (${claim.volunteer_phone || ''})` : ''}\nNote: Ask donor for the 4-digit Handover PIN on arrival.`;
+  const passUrl = claim.pass_token ? `${location.origin}/pass/${claim.pass_token}` : '';
+  const passText = `Plateback Pickup Pass\nNGO: ${me.name}\nFood: ${claim.food} (${claim.servings} servings)\nDonor: ${claim.donor} (${claim.donor_phone || ''})\nSpot: ${claim.area}, ${claim.address}${claim.volunteer_name ? `\nRider: ${claim.volunteer_name} (${claim.volunteer_phone || ''})` : ''}${passUrl ? `\nOpen Rider Pass (no login needed): ${passUrl}` : ''}\nNote: Ask donor for the 4-digit Handover PIN on arrival.`;
   $('#modal-root').innerHTML = `
     <div class="modal-backdrop" id="modal-backdrop">
       <div class="modal-card" role="dialog" aria-modal="true">
-        <h3>🎫 Pickup Pass</h3>
+        <h3>🎫 No-Login Rider Pass</h3>
+        <div class="meta">Share this link with your rider—they can view directions, call the donor, and enter the 4-digit PIN without logging in.</div>
         <div class="modal-details">
           <div><strong>NGO:</strong> ${esc(me.name)}</div>
           <div><strong>Food:</strong> ${esc(claim.food)} (${Number(claim.servings)} servings)</div>
           <div><strong>Donor:</strong> ${esc(claim.donor)} ${claim.donor_phone ? `(${esc(claim.donor_phone)})` : ''}</div>
           <div><strong>Address:</strong> ${esc(claim.area)}, ${esc(claim.address)}</div>
           ${claim.volunteer_name ? `<div><strong>Assigned Rider:</strong> ${esc(claim.volunteer_name)} (${esc(claim.volunteer_phone || '')})</div>` : ''}
+          ${passUrl ? `<div><strong>Rider Link:</strong> <a href="${esc(passUrl)}" target="_blank" rel="noopener noreferrer">${esc(passUrl)}</a></div>` : ''}
         </div>
         <div class="modal-actions">
-          <a class="btn ghost sm" href="${waShareUrl(passText)}" target="_blank" rel="noopener noreferrer">📲 Send to WhatsApp</a>
-          <button class="btn sm" type="button" id="pp-copy">📋 Copy pass</button>
+          <a class="btn ghost sm" href="${waShareUrl(passText)}" target="_blank" rel="noopener noreferrer">📲 WhatsApp</a>
+          ${passUrl ? `<button class="btn sm" type="button" id="pp-link">🔗 Copy Link</button>` : ''}
+          <button class="btn ghost sm" type="button" id="pp-copy">📋 Copy Text</button>
           <button class="btn ghost sm" type="button" id="pp-close">Close</button>
         </div>
       </div>
     </div>`;
   $('#pp-close').onclick = closeModal;
   $('#modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
+  const linkBtn = $('#pp-link');
+  if (linkBtn) {
+    linkBtn.onclick = () => {
+      navigator.clipboard?.writeText(passUrl).catch(() => {});
+      toast('Rider Pass link copied!');
+    };
+  }
   $('#pp-copy').onclick = () => {
     navigator.clipboard?.writeText(passText).catch(() => {});
-    toast('Pickup pass copied');
+    toast('Pickup pass text copied');
   };
 }
 
@@ -1059,20 +1107,23 @@ function authView() {
 function donorClaimsHTML(l) {
   const claims = l.claims || [];
   if (!claims.length) return '';
-  return claims.map((c) => `
+  return claims.map((c) => {
+    const eta = c.pickup_deadline ? leftInfo(c.pickup_deadline, c.claimed_at) : null;
+    return `
     <div class="handover-box">
       <div>
         <strong>${esc(c.receiver_name)}</strong> (${Number(c.servings)} servings)
         ${c.volunteer_name ? `<div class="meta">🚴 Rider: ${esc(c.volunteer_name)} ${c.volunteer_phone ? `(${esc(c.volunteer_phone)})` : ''}</div>` : ''}
         ${c.status === 'claimed'
-          ? `<div style="margin-top:4px"><span class="hint">Give PIN to rider:</span> <button type="button" class="pin-code" data-copy-pin="${esc(c.pickup_code)}">🔐 ${esc(c.pickup_code)}</button></div>`
+          ? `<div style="margin-top:4px"><span class="hint">Give PIN to rider:</span> <button type="button" class="pin-code" data-copy-pin="${esc(c.pickup_code)}">🔐 ${esc(c.pickup_code)}</button>${eta ? ` <span class="hint">· ETA: ${eta.text}</span>` : ''}</div>`
           : '<div class="meta">✅ Handover completed</div>'}
       </div>
       <div class="chip-row">
         ${c.receiver_phone ? `<a class="btn ghost sm" href="tel:${esc(String(c.receiver_phone).replace(/[^+\d]/g, ''))}">📞 Call</a>` : ''}
         ${c.status === 'claimed' ? `<button type="button" class="btn sm" data-donor-handover="${c.id}">Confirm handover</button>` : ''}
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
 async function donorView() {
@@ -1201,6 +1252,7 @@ async function donorView() {
               </div>
               <div class="card-actions">
                 ${pill(l.status)}
+                <button type="button" class="btn ghost sm" data-repost="${l.id}">${tr('repost')}</button>
                 ${l.status === 'available' && l.servings === l.total_servings ? `<button class="btn danger sm" data-cancel="${l.id}">${tr('cancel')}</button>` : ''}
               </div>
             </div>
@@ -1298,6 +1350,30 @@ async function donorView() {
     );
   });
 
+  $$('[data-repost]').forEach((b) => {
+    b.onclick = () => {
+      const l = mine.find((x) => x.id === Number(b.dataset.repost));
+      if (!l) return;
+      const form = $('#post');
+      $('[name=food]', form).value = l.food;
+      $('[name=servings]', form).value = l.total_servings || l.servings;
+      $('[name=area]', form).value = l.area;
+      $('[name=address]', form).value = l.address;
+      $('[name=notes]', form).value = l.notes || '';
+      $('[name=cooked_at]', form).value = '';
+      setDiet(l.dietary || 'veg');
+      const alSet = new Set(l.allergens || []);
+      $$('#allergen-chips [data-all]').forEach((c) => c.classList.toggle('active', alSet.has(c.dataset.all)));
+      if (m && l.lat != null && l.lng != null) {
+        m.flyTo([l.lat, l.lng], 15, { duration: 0.6 });
+        place({ lat: l.lat, lng: l.lng });
+      }
+      form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      $('[name=hours]', form).focus();
+      toast('Pre-filled from past listing! Confirm hours and click Share.');
+    };
+  });
+
   bindPinCopy();
   bindPhotoZoom();
 }
@@ -1327,9 +1403,24 @@ async function receiverView() {
   const uniqueAreas = ['All', ...new Set(list.map((l) => l.area))];
   if (!uniqueAreas.includes(areaFilter)) areaFilter = 'All';
 
-  const visible = list
+  const refCoords = getRefCoords();
+  const withDist = list.map((l) => ({
+    ...l,
+    distKm: refCoords ? distanceKm(refCoords.lat, refCoords.lng, l.lat, l.lng) : null,
+  }));
+
+  const visible = withDist
     .filter((l) => (areaFilter === 'All' || l.area === areaFilter) && (dietFilter === 'All' || (l.dietary || 'veg') === dietFilter))
-    .sort((a, b) => sortBy === 'servings' ? b.servings - a.servings : a.expires - b.expires);
+    .sort((a, b) => {
+      if (sortBy === 'servings') return b.servings - a.servings;
+      if (sortBy === 'distance') {
+        if (a.distKm == null && b.distKm == null) return a.expires - b.expires;
+        if (a.distKm == null) return 1;
+        if (b.distKm == null) return -1;
+        return a.distKm - b.distKm;
+      }
+      return a.expires - b.expires;
+    });
 
   const urgentOne = list.find((l) => leftInfo(l.expires, l.created).mins <= 45);
   const vStatus = me.verify_status || (me.verified ? 'approved' : 'unverified');
@@ -1374,8 +1465,10 @@ async function receiverView() {
     <div class="toolbar">
       <h2 style="margin:0">${tr('availTitle')} (${visible.length})</h2>
       <div class="chip-row">
+        <button type="button" class="chip ${myCoords ? 'active' : ''}" id="rcv-gps" title="Sort by distance from your GPS">${myCoords ? '📍 GPS On' : '📍 Use GPS'}</button>
         <button type="button" class="chip ${sortBy === 'expires' ? 'active' : ''}" data-sort="expires">${tr('expSoon')}</button>
         <button type="button" class="chip ${sortBy === 'servings' ? 'active' : ''}" data-sort="servings">${tr('mostServ')}</button>
+        <button type="button" class="chip ${sortBy === 'distance' ? 'active' : ''}" data-sort="distance">${tr('nearest')}</button>
       </div>
     </div>
 
@@ -1410,7 +1503,7 @@ async function receiverView() {
                   ${dietBadge(l.dietary)}
                   <span class="servings-badge">${Number(l.servings)}${l.total_servings && l.total_servings !== l.servings ? ' / ' + Number(l.total_servings) : ''} servings</span>
                 </h3>
-                <div class="meta">🏠 ${esc(l.donor)} ${donorRatingHTML(l)} · 📍 ${esc(l.area)}${l.address ? ', ' + esc(l.address) : ''}${l.cooked_at ? ' · 🍳 ' + esc(l.cooked_at) : ''}</div>
+                <div class="meta">🏠 ${esc(l.donor)} ${donorRatingHTML(l)} · 📍 ${esc(l.area)}${l.address ? ', ' + esc(l.address) : ''}${l.distKm != null ? ` · <strong>${l.distKm.toFixed(1)} km away</strong>` : ''}${l.cooked_at ? ' · 🍳 ' + esc(l.cooked_at) : ''}</div>
                 ${l.notes ? `<div class="note-line">📝 ${esc(l.notes)}</div>` : ''}
                 ${allergensHTML(l.allergens)}
                 ${freshnessHTML(l)}
@@ -1442,6 +1535,7 @@ async function receiverView() {
               <div class="handover-box">
                 <div>
                   ${l.volunteer_name ? `🚴 Rider: <strong>${esc(l.volunteer_name)}</strong> ${l.volunteer_phone ? `(${esc(l.volunteer_phone)})` : ''}` : '<span class="hint">No rider assigned yet — ask donor for the 4-digit PIN at pickup</span>'}
+                  ${l.pickup_deadline ? `<div class="hint">⏱️ Collect within ${leftInfo(l.pickup_deadline, l.created).text} (auto-releases if uncollected)</div>` : ''}
                 </div>
                 <div class="chip-row">
                   ${cleanPhone ? `<a class="btn ghost sm" href="tel:${esc(cleanPhone)}">📞 Call Donor</a>` : ''}
@@ -1511,9 +1605,35 @@ async function receiverView() {
     };
   });
 
+  const rcvGps = $('#rcv-gps');
+  if (rcvGps) {
+    rcvGps.onclick = () => {
+      if (!navigator.geolocation) return toast('Geolocation not supported in this browser', 'err');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          myCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude, label: 'GPS' };
+          sortBy = 'distance';
+          toast('Sorted by distance from your GPS!');
+          receiverView();
+        },
+        () => toast('Could not access GPS location', 'err'),
+        { timeout: 6000 }
+      );
+    };
+  }
+
   $$('[data-area]').forEach((b) => { b.onclick = () => { areaFilter = b.dataset.area; receiverView(); }; });
   $$('[data-df]').forEach((b) => { b.onclick = () => { dietFilter = b.dataset.df; receiverView(); }; });
-  $$('[data-sort]').forEach((b) => { b.onclick = () => { sortBy = b.dataset.sort; receiverView(); }; });
+  $$('[data-sort]').forEach((b) => {
+    b.onclick = () => {
+      if (b.dataset.sort === 'distance' && !getRefCoords()) {
+        if (rcvGps) rcvGps.click();
+        return;
+      }
+      sortBy = b.dataset.sort;
+      receiverView();
+    };
+  });
 
   $$('[data-claim]').forEach((b) => {
     b.onclick = () => {
@@ -1759,6 +1879,79 @@ async function adminView() {
   });
 }
 
+/* ---------- No-Login Rider Pass View ---------- */
+async function riderPassView(token) {
+  killMap();
+  $('#app').innerHTML = skeletons(2);
+  try {
+    const p = await api(`/pass/${token}`);
+    const hasCoords = Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng));
+    const mapsUrl = hasCoords ? `https://www.google.com/maps/dir/?api=1&destination=${Number(p.lat)},${Number(p.lng)}` : '';
+    const cleanPhone = p.donor_phone ? String(p.donor_phone).replace(/[^+\d]/g, '') : '';
+    $('#app').innerHTML = `
+      <div style="max-width:600px;margin:0 auto">
+        <div class="banner" style="justify-content:space-between;align-items:center">
+          <div>
+            <strong>🎫 Plateback Rider Handover Pass</strong>
+            <p>For <strong>${esc(p.receiver)}</strong>${p.volunteer_name ? ' · Rider: ' + esc(p.volunteer_name) : ''}</p>
+          </div>
+          ${pill(p.status === 'released' ? 'cancelled' : p.status)}
+        </div>
+
+        <div class="card" style="flex-direction:column;align-items:stretch">
+          ${p.has_photo ? `<img class="proof-preview-img" style="max-height:240px" src="/api/pass/${esc(token)}/photo" alt="Food photo">` : ''}
+          <h3>
+            <span>${esc(p.food)}</span>
+            ${dietBadge(p.dietary)}
+            <span class="servings-badge">${Number(p.servings)} servings</span>
+          </h3>
+          <div class="meta">🏠 <strong>Donor:</strong> ${esc(p.donor)}</div>
+          <div class="meta">📍 <strong>Pickup:</strong> ${esc(p.area)}, ${esc(p.address)}</div>
+          ${p.cooked_at ? `<div class="meta">🍳 <strong>Prepared:</strong> ${esc(p.cooked_at)}</div>` : ''}
+          ${p.notes ? `<div class="note-line">📝 ${esc(p.notes)}</div>` : ''}
+          ${allergensHTML(p.allergens)}
+          ${p.status === 'claimed' ? freshnessHTML({ expires: p.pickup_deadline || p.expires, created: p.created }) : ''}
+
+          <div class="chip-row" style="margin-top:10px">
+            ${cleanPhone ? `<a class="btn ghost sm" href="tel:${esc(cleanPhone)}">📞 Call Donor</a>` : ''}
+            ${mapsUrl ? `<a class="btn ghost sm" href="${mapsUrl}" target="_blank" rel="noopener noreferrer">🧭 Google Maps Directions</a>` : ''}
+          </div>
+
+          ${p.status === 'claimed' ? `
+            <div class="split-box" style="margin-top:14px">
+              <label>Ask the donor for the 4-digit Handover PIN to complete pickup
+                <input id="rp-pin" class="pin-input" inputmode="numeric" maxlength="4" placeholder="••••">
+              </label>
+              <button type="button" class="btn full" style="margin-top:10px" id="rp-submit">Verify PIN & Complete Pickup</button>
+            </div>
+          ` : p.status === 'picked'
+            ? '<div class="banner" style="margin:12px 0 0"><span>🎉</span><div><strong>Pickup completed!</strong><p>Thank you for rescuing these meals.</p></div></div>'
+            : '<div class="banner warn" style="margin:12px 0 0"><span>⚠️</span><div><strong>Pass no longer active</strong><p>This claim was released or expired.</p></div></div>'}
+        </div>
+      </div>`;
+
+    const sub = $('#rp-submit');
+    if (sub) {
+      sub.onclick = async () => {
+        const code = $('#rp-pin').value.trim();
+        if (!/^\d{4}$/.test(code)) return toast('Enter the 4-digit PIN from the donor', 'err');
+        sub.disabled = true;
+        try {
+          await api(`/pass/${token}/pickup`, 'POST', { code });
+          burstConfetti();
+          toast('Pickup verified & completed!', 'celebrate');
+          riderPassView(token);
+        } catch (err) {
+          sub.disabled = false;
+          toast(err.message, 'err');
+        }
+      };
+    }
+  } catch (e) {
+    $('#app').innerHTML = `<div class="empty"><span class="empty-emoji">🎫</span>${esc(e.message)}</div>`;
+  }
+}
+
 /* ---------- Header Identity & Render Loop ---------- */
 function renderUserChip() {
   const who = $('#who');
@@ -1779,6 +1972,8 @@ async function render({ showSkeleton = false } = {}) {
   renderUserChip();
   applyI18n();
   $('#logout').hidden = !me;
+  const passMatch = /^\/pass\/([a-f0-9]+)$/i.exec(location.pathname);
+  if (passMatch) return riderPassView(passMatch[1]);
   if (!me) { killMap(); return authView(); }
   if (showSkeleton) $('#app').innerHTML = skeletons(3);
   try {

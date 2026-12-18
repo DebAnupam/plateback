@@ -63,6 +63,8 @@ function open(file) {
       servings INTEGER NOT NULL,
       status TEXT NOT NULL DEFAULT 'claimed' CHECK(status IN ('claimed','picked','released')),
       pickup_code TEXT NOT NULL,
+      pass_token TEXT,
+      pickup_deadline INTEGER,
       volunteer_name TEXT,
       volunteer_phone TEXT,
       claimed_at INTEGER NOT NULL,
@@ -119,6 +121,18 @@ function open(file) {
   if (!uCols.has('admin_note')) db.exec('ALTER TABLE users ADD COLUMN admin_note TEXT');
   if (!uCols.has('proof_updated_at')) db.exec('ALTER TABLE users ADD COLUMN proof_updated_at INTEGER');
   if (!uCols.has('alert_areas')) db.exec("ALTER TABLE users ADD COLUMN alert_areas TEXT DEFAULT 'ALL'");
+
+  const cCols = new Set(db.prepare('PRAGMA table_info(claims)').all().map((c) => c.name));
+  if (!cCols.has('pass_token')) db.exec('ALTER TABLE claims ADD COLUMN pass_token TEXT');
+  if (!cCols.has('pickup_deadline')) db.exec('ALTER TABLE claims ADD COLUMN pickup_deadline INTEGER');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_claims_token ON claims(pass_token)');
+
+  // Ensure existing claims have a pass_token
+  const missingTokens = db.prepare("SELECT id FROM claims WHERE pass_token IS NULL").all();
+  if (missingTokens.length) {
+    const updTok = db.prepare('UPDATE claims SET pass_token=? WHERE id=?');
+    for (const row of missingTokens) updTok.run(crypto.randomBytes(16).toString('hex'), row.id);
+  }
 
   // Backfill any pre-claims-table claimed/picked listings into claims
   const legacyClaims = db.prepare(`

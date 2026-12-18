@@ -206,3 +206,46 @@ test('NGO verification proof, profile self-service, admin password reset, and au
   assert.ok(audit.data.some((a) => a.action === 'approve_ngo' && a.target_id === uid));
   assert.ok(audit.data.some((a) => a.action === 'reset_password' && a.target_id === uid));
 });
+
+test('no-login rider pass link and ghost-claim auto-release', async () => {
+  const donor = client(), ngo = client(), anon = client();
+  await reg(donor, 'donor', 'd5');
+  await reg(ngo, 'receiver', 'r6');
+  db.prepare("UPDATE users SET verified=1 WHERE email='r6@t.io'").run();
+
+  const posted = await donor('POST', '/api/listings', { ...food, servings: 30, photo_data: tinyPng });
+  assert.strictEqual(posted.status, 200);
+  const id = posted.data.id;
+
+  // Claim 10 servings with 30 min ETA -> gets pass_token
+  const c1 = await ngo('POST', `/api/listings/${id}/claim`, { servings: 10, eta_mins: 30, volunteer_name: 'Vikram', volunteer_phone: '9876543211' });
+  assert.strictEqual(c1.status, 200);
+  assert.match(c1.data.pass_token, /^[a-f0-9]{32}$/);
+  assert.ok(c1.data.pickup_deadline > Date.now());
+
+  // Unauthenticated rider opens /pass/:token and /api/pass/:token
+  const page = await fetch(`${base}/pass/${c1.data.pass_token}`);
+  assert.strictEqual(page.status, 200);
+  const pass = await anon('GET', `/api/pass/${c1.data.pass_token}`);
+  assert.strictEqual(pass.status, 200);
+  assert.strictEqual(pass.data.pickup_code, undefined);
+  assert.strictEqual(pass.data.volunteer_name, 'Vikram');
+  const photo = await fetch(`${base}/api/pass/${c1.data.pass_token}/photo`);
+  assert.strictEqual(photo.status, 200);
+
+  // Wrong PIN fails, real donor PIN succeeds without login
+  assert.strictEqual((await anon('POST', `/api/pass/${c1.data.pass_token}/pickup`, { code: '9999' })).status, 403);
+  const dList = await donor('GET', '/api/my/listings');
+  const pin1 = dList.data.find((x) => x.id === id).claims[0].pickup_code;
+  assert.strictEqual((await anon('POST', `/api/pass/${c1.data.pass_token}/pickup`, { code: pin1 })).status, 200);
+
+  // Claim remaining 20 servings, then simulate expired pickup_deadline -> auto-released
+  const c2 = await ngo('POST', `/api/listings/${id}/claim`, { servings: 20 });
+  assert.strictEqual(c2.data.servings, 0);
+  db.prepare('UPDATE claims SET pickup_deadline=? WHERE id=?').run(Date.now() - 1000, c2.data.claim_id);
+
+  const availAfter = await ngo('GET', '/api/listings');
+  const restored = availAfter.data.find((x) => x.id === id);
+  assert.ok(restored);
+  assert.strictEqual(restored.servings, 20);
+});

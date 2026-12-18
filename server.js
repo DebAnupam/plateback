@@ -313,9 +313,32 @@ function createServer(db) {
     res.end(buf);
   });
 
+  const releaseExpiredClaims = () => {
+    const now = Date.now();
+    const released = tx(() => {
+      const stale = db.prepare(`
+        SELECT c.id, c.listing_id, c.servings, l.expires
+        FROM claims c JOIN listings l ON l.id=c.listing_id
+        WHERE c.status='claimed' AND c.pickup_deadline IS NOT NULL AND c.pickup_deadline<?
+      `).all(now);
+      if (!stale.length) return 0;
+      for (const c of stale) {
+        db.prepare("UPDATE claims SET status='released' WHERE id=?").run(c.id);
+        if (c.expires > now) {
+          db.prepare("UPDATE listings SET servings=servings+?, status='available', receiver_id=NULL, claimed_at=NULL, pickup_code=NULL WHERE id=?")
+            .run(c.servings, c.listing_id);
+        }
+      }
+      return stale.length;
+    });
+    if (released > 0) broadcast('update', { type: 'listing', action: 'auto_released' });
+    return released;
+  };
+
   // Browse live listings. Exact pickup address is only shown to verified receivers.
   route('GET', '/api/listings', ({ user }) => {
     need(user, 'receiver', 'admin', 'donor');
+    releaseExpiredClaims();
     const show = user.role === 'admin' || (user.role === 'receiver' && user.verified);
     return db.prepare(BASE + " WHERE l.status='available' AND l.expires>? AND l.servings>0 ORDER BY l.expires")
       .all(Date.now())
@@ -367,6 +390,7 @@ function createServer(db) {
 
   route('GET', '/api/my/listings', ({ user }) => {
     need(user, 'donor');
+    releaseExpiredClaims();
     const list = db.prepare(BASE + ' WHERE l.donor_id=? ORDER BY l.id DESC').all(user.id);
     const claimStmt = db.prepare(`
       SELECT c.*, u.name receiver_name, u.phone receiver_phone
@@ -382,8 +406,10 @@ function createServer(db) {
 
   route('GET', '/api/my/claims', ({ user }) => {
     need(user, 'receiver');
+    releaseExpiredClaims();
     const rows = db.prepare(`
       SELECT c.id claim_id, c.servings claimed_servings, c.status claim_status,
+        c.pass_token, c.pickup_deadline,
         c.volunteer_name, c.volunteer_phone, c.claimed_at, c.picked_at,
         l.id, l.food, l.area, l.address, l.lat, l.lng, l.expires, l.created,
         l.dietary, l.notes, l.allergens, l.cooked_at, (l.photo_data IS NOT NULL) AS has_photo,
@@ -399,6 +425,8 @@ function createServer(db) {
     return rows.map((r) => ({
       id: r.id,
       claim_id: r.claim_id,
+      pass_token: r.pass_token,
+      pickup_deadline: r.pickup_deadline,
       food: r.food,
       servings: r.claimed_servings,
       area: r.area,
@@ -424,8 +452,10 @@ function createServer(db) {
   route('POST', '/api/listings/:id/claim', ({ user, params, body }) => {
     need(user, 'receiver');
     if (!user.verified) fail(403, 'Your organisation is waiting for admin approval');
+    releaseExpiredClaims();
     const volName = body.volunteer_name && String(body.volunteer_name).trim() ? str(String(body.volunteer_name), 2, 80, 'Volunteer name') : null;
     const volPhone = body.volunteer_phone && String(body.volunteer_phone).trim() ? str(String(body.volunteer_phone), 10, 15, 'Volunteer phone') : null;
+    const etaMins = body.eta_mins == null ? 45 : Math.round(num(body.eta_mins, 15, 180, 'Pickup ETA'));
 
     const result = tx(() => {
       const l = db.prepare('SELECT * FROM listings WHERE id=?').get(params.id);
@@ -436,14 +466,16 @@ function createServer(db) {
       const rem = l.servings - qty;
       const nextStatus = rem === 0 ? 'claimed' : 'available';
       const code = String(crypto.randomInt(1000, 10000));
+      const passToken = crypto.randomBytes(16).toString('hex');
       const now = Date.now();
+      const deadline = Math.min(l.expires, now + etaMins * 60000);
 
       db.prepare('UPDATE listings SET servings=?, status=?, receiver_id=?, claimed_at=?, pickup_code=? WHERE id=?')
         .run(rem, nextStatus, user.id, now, code, l.id);
-      const cr = db.prepare(`INSERT INTO claims(listing_id,receiver_id,servings,status,pickup_code,volunteer_name,volunteer_phone,claimed_at)
-        VALUES(?,?,?,?,?,?,?,?)`).run(l.id, user.id, qty, 'claimed', code, volName, volPhone, now);
+      const cr = db.prepare(`INSERT INTO claims(listing_id,receiver_id,servings,status,pickup_code,pass_token,pickup_deadline,volunteer_name,volunteer_phone,claimed_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?)`).run(l.id, user.id, qty, 'claimed', code, passToken, deadline, volName, volPhone, now);
 
-      return { listingId: l.id, claimId: Number(cr.lastInsertRowid), qty, rem, area: l.area, food: l.food };
+      return { listingId: l.id, claimId: Number(cr.lastInsertRowid), qty, rem, area: l.area, food: l.food, passToken, deadline };
     });
 
     broadcast('update', { type: 'listing', action: 'claimed', area: result.area, food: result.food, servings: result.qty });
@@ -451,7 +483,67 @@ function createServer(db) {
     const view = toView(row, true, true, false);
     view.claim_id = result.claimId;
     view.claimed_servings = result.qty;
+    view.pass_token = result.passToken;
+    view.pickup_deadline = result.deadline;
     return view;
+  });
+
+  route('GET', '/api/pass/:token', ({ params }) => {
+    releaseExpiredClaims();
+    const r = db.prepare(`
+      SELECT c.id claim_id, c.servings, c.status, c.pass_token, c.pickup_deadline,
+        c.volunteer_name, c.volunteer_phone, c.claimed_at,
+        l.id listing_id, l.food, l.area, l.address, l.lat, l.lng, l.expires, l.created,
+        l.dietary, l.notes, l.allergens, l.cooked_at, (l.photo_data IS NOT NULL) AS has_photo,
+        d.name donor, d.phone donor_phone, ng.name receiver
+      FROM claims c
+      JOIN listings l ON l.id=c.listing_id
+      JOIN users d ON d.id=l.donor_id
+      JOIN users ng ON ng.id=c.receiver_id
+      WHERE c.pass_token=?
+    `).get(params.token);
+    if (!r) fail(404, 'Rider pass not found');
+    return {
+      claim_id: r.claim_id,
+      listing_id: r.listing_id,
+      servings: r.servings,
+      status: r.status,
+      pickup_deadline: r.pickup_deadline,
+      volunteer_name: r.volunteer_name,
+      volunteer_phone: r.volunteer_phone,
+      food: r.food,
+      area: r.area,
+      address: r.address,
+      lat: r.lat,
+      lng: r.lng,
+      expires: r.expires,
+      created: r.created,
+      dietary: r.dietary || 'veg',
+      notes: r.notes || null,
+      allergens: r.allergens ? r.allergens.split(',').filter(Boolean) : [],
+      cooked_at: r.cooked_at || null,
+      has_photo: Boolean(r.has_photo),
+      donor: r.donor,
+      donor_phone: r.donor_phone,
+      receiver: r.receiver,
+    };
+  });
+
+  route('GET', '/api/pass/:token/photo', ({ params, res }) => {
+    const row = db.prepare(`
+      SELECT l.photo_mime, l.photo_data
+      FROM claims c JOIN listings l ON l.id=c.listing_id
+      WHERE c.pass_token=?
+    `).get(params.token);
+    if (!row || !row.photo_data || !PHOTO_MIMES.has(row.photo_mime)) fail(404, 'No photo');
+    const idx = row.photo_data.indexOf(',');
+    const buf = Buffer.from(row.photo_data.slice(idx + 1), 'base64');
+    res.writeHead(200, { 'Content-Type': row.photo_mime, 'Content-Disposition': 'inline', 'Cache-Control': 'private, max-age=300' });
+    res.end(buf);
+  });
+
+  route('POST', '/api/pass/:token/pickup', ({ params, body }) => {
+    return handlePickup(() => db.prepare("SELECT * FROM claims WHERE pass_token=? AND status='claimed'").get(params.token), body, true);
   });
 
   route('POST', '/api/claims/:id/volunteer', ({ user, params, body }) => {
@@ -625,6 +717,7 @@ function createServer(db) {
       try { c.write(': ping\n\n'); } catch { sseClients.delete(c); }
     }
     try { auth.purgeExpiredSessions(db); } catch {}
+    try { releaseExpiredClaims(); } catch {}
     const cutoff = Date.now() - 15 * 60000;
     for (const [ip, a] of attempts) {
       if (a.t < cutoff) attempts.delete(ip);
@@ -673,7 +766,8 @@ function createServer(db) {
         }
         fail(404, 'Not found');
       }
-      const file = path.normalize(path.join(PUBLIC, url.pathname === '/' ? 'index.html' : url.pathname));
+      const rel = /^\/pass\/[a-f0-9]+$/i.test(url.pathname) ? 'index.html' : (url.pathname === '/' ? 'index.html' : url.pathname);
+      const file = path.normalize(path.join(PUBLIC, rel));
       if (!file.startsWith(PUBLIC) || !fs.existsSync(file) || !fs.statSync(file).isFile()) fail(404, 'Not found');
       res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
       fs.createReadStream(file).pipe(res);
